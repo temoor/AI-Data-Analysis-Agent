@@ -192,6 +192,25 @@ class TestDiagnostics(unittest.TestCase):
         self.assertEqual(set(variables["SQ"]["dimensions"]), {"Tan", "Rel"})
         self.assertEqual(draft_paths_from_roles(variables), [("SQ", "LOY")])
 
+    def test_dimension_measurement_and_hoc_type(self):
+        from utils.study import build_variables, default_dimension_table, hoc_type_label, guess_demographics
+        item_map = pd.DataFrame([
+            {"Item": i, "Variable": "ER", "Dimension": d, "Include": True}
+            for d, i in [("Policy", "A1Q1"), ("Policy", "A1Q2"), ("Waste", "A2Q1"), ("Waste", "A2Q2")]
+        ])
+        dims = default_dimension_table(item_map)
+        self.assertEqual(list(dims["Items"]), [2, 2])
+        dims.loc[dims["Dimension"] == "Waste", "Measurement"] = "Formative"
+        roles = pd.DataFrame([{"Variable": "ER", "Role": "Independent Variable (IV)", "Measurement": "Formative"}])
+        variables = build_variables(item_map, roles, list(item_map["Item"]), dims)
+        self.assertEqual(variables["ER"]["dimension_types"], {"Policy": "Reflective", "Waste": "Formative"})
+        self.assertEqual(hoc_type_label("Formative", ["Reflective", "Reflective"]), "Reflective–Formative (Type II)")
+        questions = pd.DataFrame({
+            "A1Q5. Updates are communicated to staff in our organization and industry.": [1, 2, 3, 4, 5],
+            "Department:": ["x", "y", "x", "y", "x"],
+        })
+        self.assertEqual(guess_demographics(questions), ["Department:"])
+
 
 if __name__ == "__main__":
     unittest.main()

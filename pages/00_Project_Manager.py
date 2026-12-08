@@ -210,7 +210,7 @@ def open_project_package(uploaded_file, allow_legacy=False):
 
     keys_to_clear = ["df", "df_raw", "pls_structure", "excel_structure_detected"] + SESSION_KEYS
     keys_to_clear += ["pls_bootstrap_results", "higher_order_bootstrap_results"]
-    keys_to_clear += ["_setup_base", "_setup_base_signature", "_setup_roles", "_setup_demo_default"]
+    keys_to_clear += ["_setup_base", "_setup_base_signature", "_setup_roles", "_setup_demo_default", "_setup_dims"]
     for key in keys_to_clear:
         st.session_state.pop(key, None)
 

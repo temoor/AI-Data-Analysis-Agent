@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
@@ -229,6 +230,62 @@ class TestNewPages(unittest.TestCase):
         setup = at.session_state["study_setup"]
         variables = set(setup["item_map"]["Variable"])
         self.assertEqual(variables, {"TAN", "REL", "RES", "TR", "SAT", "LOY"})
+
+    def test_coded_question_columns_auto_fill_and_rename(self):
+        rng = np.random.default_rng(5)
+        n = 120
+        texts = {"A1": "The government enforces environmental policy item", "A2": "Our company manages waste item",
+                 "B1": "Our green performance improved item"}
+        data = {"Job Title/Designation:": rng.choice(["Manager", "Engineer"], n),
+                "Years of Work Experience in the Cement Industry:": rng.choice(["1-5", "6-10", "11+"], n)}
+        for code, text in texts.items():
+            for q in range(1, 4):
+                data[f"{code}Q{q}. {text} {q}."] = rng.integers(1, 6, n)
+        coded = pd.DataFrame(data)
+        at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=600)
+        at.session_state["df"] = coded.copy()
+        at.session_state["df_raw"] = coded.copy()
+        at.session_state["dataset_signature"] = "coded"
+        at.run()
+        self.assertEqual(len(at.exception), 0)
+        items = frame_with(at, "Code")
+        row = items.set_index("Code").loc["A2Q1"]
+        self.assertEqual((row["Variable"], row["Dimension"]), ("A", "A2"))
+        # rename codes to real names
+        rename = {t.key: t for t in at.text_input if t.key and t.key.startswith("setup_rename_")}
+        self.assertEqual(len(rename), 4)  # A, B, A1, A2
+        next(t for k, t in rename.items() if "_var_" in k and k.endswith("_A")).input("Environmental Regulation")
+        next(t for k, t in rename.items() if k.endswith("_A_A1")).input("Policy Enforcement")
+        next(b for b in at.button if b.label == "Apply names").click()
+        at.run()
+        self.assertEqual(len(at.exception), 0)
+        # bulk assign
+        at.multiselect(key="setup_bulk_items").set_value([c for c in coded.columns if c.startswith("B1")]).run()
+        at.text_input(key="setup_bulk_variable").input("Green Performance").run()
+        at.button(key="setup_bulk_apply").click().run()
+        self.assertEqual(len(at.exception), 0)
+        at.button(key="save_study_setup").click().run()
+        setup = at.session_state["study_setup"]["item_map"].set_index("Item")
+        b_item = [c for c in coded.columns if c.startswith("B1Q2")][0]
+        self.assertEqual(setup.loc[b_item, "Variable"], "Green Performance")
+        self.assertEqual(setup.loc[b_item, "Dimension"], "")
+        a_item = [c for c in coded.columns if c.startswith("A1Q1")][0]
+        self.assertEqual((setup.loc[a_item, "Variable"], setup.loc[a_item, "Dimension"]),
+                         ("Environmental Regulation", "Policy Enforcement"))
+        self.assertNotIn("Job Title/Designation:", setup.index)
+        # dimensions are listed with their item counts and synced to the PLS-SEM model
+        dims = at.session_state["study_setup"]["dimensions"]
+        self.assertEqual(list(dims["Dimension"]), ["Policy Enforcement", "A2"])
+        self.assertEqual(list(dims["Items"]), [3, 3])
+        self.assertIn("Environmental Regulation", at.session_state["pls_higher_order_models"])
+        self.assertIn("Green Performance", at.session_state["pls_constructs"])
+        demo = AppTest.from_file(os.path.join(ROOT, "pages/02_Demographic_Profile.py"), default_timeout=600)
+        for key in ("df", "study_setup"):
+            demo.session_state[key] = at.session_state[key]
+        demo.run()
+        self.assertEqual(len(demo.exception), 0)
+        options = demo.multiselect(key="demo_columns").options
+        self.assertFalse(any(str(o).startswith(("A1Q", "B1Q")) for o in options))
 
     def test_demographic_profile(self):
         at = open_page("pages/02_Demographic_Profile.py")

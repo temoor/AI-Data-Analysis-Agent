@@ -79,8 +79,24 @@ st.markdown(
     ↓  
     **13. Export results and save the project** (Project Manager)
 
-    💡 The Study Variable Setup can create the PLS-SEM model for you
-    (constructs, higher-order constructs and draft paths from the roles).
+    ### Study Variable Setup (Home page) step by step
+
+    1. **Number of items** in your questionnaire.
+    2. **Demographic columns** (kept out of all item analyses).
+    3. **Items → variables and dimensions.** Item codes such as `A1Q1` are read
+       automatically (variable `A`, dimension `A1`). Give the codes their real
+       names (e.g. *A → Environmental Regulation*, *A1 → Policy Enforcement*),
+       or select several items and assign them in one step.
+    4. **Role** of each variable (IV, DV, mediator …) and its measurement:
+       reflective or formative. For a variable with dimensions this is the
+       higher-order (HOC) level.
+    5. **Dimensions:** number of items per dimension and whether each
+       dimension is reflective or formative (e.g. Reflective–Formative, Type II).
+
+    Saving the setup also builds the PLS-SEM measurement model (constructs,
+    higher-order constructs and reflective/formative settings), so the
+    Reliability, Measurement Model and Higher-Order pages use the same
+    variables. Draft structural paths from the roles are optional.
     """
 )
 

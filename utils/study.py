@@ -51,10 +51,22 @@ def is_id_column(df: pd.DataFrame, column) -> bool:
     return len(values) > 20 and values.nunique() == len(values) and pd.api.types.is_integer_dtype(values)
 
 
+def looks_like_item(df: pd.DataFrame, column) -> bool:
+    """A coded (A1Q1, TAN3 …) or long question text with a Likert-type answer."""
+    values = pd.to_numeric(df[column], errors="coerce").dropna()
+    if values.empty or values.nunique() > 11 or not np.allclose(values, np.round(values)):
+        return False
+    text = str(column).strip()
+    coded = bool(re.match(r"^[A-Za-z]{1,6}\d+([A-Za-z_.\-]*\d+)?([\.\):\-]|\s|$)", text))
+    return coded or len(text) > 60
+
+
 def guess_demographics(df: pd.DataFrame) -> list:
     result = []
     for column in df.columns:
         if is_id_column(df, column):
+            continue
+        if looks_like_item(df, column):
             continue
         tokens = _tokens(column)
         numeric = pd.api.types.is_numeric_dtype(df[column])
@@ -82,6 +94,53 @@ def item_prefix(column) -> str:
     text = str(column).strip()
     stripped = re.sub(r"[\s_.\-]*\(?[0-9]+\)?[a-zA-Z]?$", "", text)
     return stripped or text
+
+
+CODE_PATTERNS = {
+    "variable_dimension": "Variable + Dimension + Question (A1Q1 → variable A, dimension A1)",
+    "variable_only": "Variable + Question, no dimensions (A1Q1 → variable A1)",
+}
+
+
+def item_code(column) -> str:
+    """
+    Short code of a questionnaire column.
+    'A1Q1. The government has …' → 'A1Q1' ; 'TAN1' → 'TAN1'.
+    """
+    text = str(column).strip()
+    match = re.match(r"^([A-Za-z][A-Za-z0-9_\-]{0,15}?)[\.\):\-]?\s+\S", text)
+    if match and re.search(r"\d", match.group(1)):
+        return match.group(1).rstrip("_-")
+    if len(text) <= 25:
+        return text
+    return text[:22].rstrip() + "…"
+
+
+def split_code(column, pattern: str = "variable_dimension") -> tuple:
+    """
+    Guess (variable, dimension) from an item code.
+    variable_dimension: A1Q1 → ('A', 'A1'); SQ2_3 → ('SQ', 'SQ2'); TAN1 → ('TAN', '')
+    variable_only:      A1Q1 → ('A1', '');  SQ2_3 → ('SQ2', '');  TAN1 → ('TAN', '')
+    """
+    code = item_code(column)
+    nested = re.match(r"^([A-Za-z]+)(\d+)[._\-]?[A-Za-z]*[._\-]?(\d+)$", code)
+    if nested and not re.match(r"^[A-Za-z]+\d+$", code):
+        variable, number = nested.group(1), nested.group(2)
+        if pattern == "variable_only":
+            return f"{variable}{number}", ""
+        return variable, f"{variable}{number}"
+    if code.endswith("…"):  # long text without a code: let the user decide
+        return "", ""
+    return item_prefix(code), ""
+
+
+def drop_single_dimensions(item_map: pd.DataFrame) -> pd.DataFrame:
+    """A variable whose items all share one dimension code has no dimensions."""
+    item_map = item_map.copy()
+    counts = item_map[item_map["Dimension"] != ""].groupby("Variable")["Dimension"].nunique()
+    single = counts[counts == 1].index
+    item_map.loc[item_map["Variable"].isin(single), "Dimension"] = ""
+    return item_map
 
 
 # ============================================================
@@ -116,12 +175,12 @@ def default_item_map(df: pd.DataFrame, session_state, items: list) -> pd.DataFra
         rows.append(
             {
                 "Item": item,
-                "Variable": variable_of.get(item, item_prefix(item)),
-                "Dimension": dimension_of.get(item, ""),
+                "Variable": variable_of.get(item, split_code(item)[0]),
+                "Dimension": dimension_of.get(item, split_code(item)[1]),
                 "Include": True,
             }
         )
-    return pd.DataFrame(rows, columns=["Item", "Variable", "Dimension", "Include"])
+    return drop_single_dimensions(pd.DataFrame(rows, columns=["Item", "Variable", "Dimension", "Include"]))
 
 
 def default_variable_table(item_map: pd.DataFrame, previous: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -146,10 +205,48 @@ def default_variable_table(item_map: pd.DataFrame, previous: pd.DataFrame | None
 # NORMALISED STUDY MODEL
 # ============================================================
 
-def build_variables(item_map: pd.DataFrame, variable_table: pd.DataFrame, columns) -> dict:
+def default_dimension_table(item_map: pd.DataFrame, previous: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per dimension of a multidimensional variable."""
+    included = item_map[item_map["Include"].astype(bool)]
+    included = included[(included["Variable"] != "") & (included["Dimension"] != "")]
+    prev = {}
+    if isinstance(previous, pd.DataFrame) and not previous.empty:
+        prev = {(r["Variable"], r["Dimension"]): r for _, r in previous.iterrows()}
+    rows = []
+    for variable in dict.fromkeys(included["Variable"]):
+        dims = included[included["Variable"] == variable]
+        if dims["Dimension"].nunique() < 2:
+            continue
+        for dim in dict.fromkeys(dims["Dimension"]):
+            old = prev.get((variable, dim), {})
+            rows.append({
+                "Variable": variable,
+                "Dimension": dim,
+                "Items": int((dims["Dimension"] == dim).sum()),
+                "Measurement": old.get("Measurement", "Reflective"),
+            })
+    return pd.DataFrame(rows, columns=["Variable", "Dimension", "Items", "Measurement"])
+
+
+def hoc_type_label(hoc_type: str, dimension_types) -> str:
+    """Reflective-Reflective (Type I), Reflective-Formative (Type II) …"""
+    lower = set(dimension_types)
+    lower_label = "Reflective" if lower <= {"Reflective"} else ("Formative" if lower <= {"Formative"} else "Mixed")
+    types = {("Reflective", "Reflective"): "Type I", ("Reflective", "Formative"): "Type II",
+             ("Formative", "Reflective"): "Type III", ("Formative", "Formative"): "Type IV"}
+    suffix = types.get((lower_label, hoc_type))
+    return f"{lower_label}–{hoc_type}" + (f" ({suffix})" if suffix else "")
+
+
+def build_variables(item_map: pd.DataFrame, variable_table: pd.DataFrame, columns,
+                    dimension_table: pd.DataFrame | None = None) -> dict:
     roles = {}
     if isinstance(variable_table, pd.DataFrame) and not variable_table.empty:
         roles = variable_table.set_index("Variable").to_dict("index")
+    dim_types = {}
+    if isinstance(dimension_table, pd.DataFrame) and not dimension_table.empty:
+        dim_types = {(r["Variable"], r["Dimension"]): r.get("Measurement", "Reflective")
+                     for _, r in dimension_table.iterrows()}
     variables: dict = {}
     for _, row in item_map.iterrows():
         if not bool(row.get("Include", True)):
@@ -180,6 +277,8 @@ def build_variables(item_map: pd.DataFrame, variable_table: pd.DataFrame, column
             loose = [i for i in info["items"] if i not in assigned]
             if loose:
                 info["dimensions"]["(no dimension)"] = loose
+    for name, info in variables.items():
+        info["dimension_types"] = {d: dim_types.get((name, d), "Reflective") for d in info["dimensions"]}
     return variables
 
 
@@ -193,7 +292,8 @@ def get_study_model(session_state, df: pd.DataFrame) -> dict:
         return {
             "source": "setup",
             "demographics": [c for c in setup.get("demographics", []) if c in df.columns],
-            "variables": build_variables(setup["item_map"], setup.get("variables"), df.columns),
+            "variables": build_variables(setup["item_map"], setup.get("variables"), df.columns,
+                                         setup.get("dimensions")),
             "expected_items": setup.get("expected_items"),
         }
 
@@ -212,6 +312,8 @@ def get_study_model(session_state, df: pd.DataFrame) -> dict:
             variables[model.get("name", hoc)] = {
                 "role": "Not assigned", "type": model.get("type", "Reflective"),
                 "items": [i for items in dims.values() for i in items], "dimensions": dims,
+                "dimension_types": {d: ((model.get("dimensions") or {}).get(d) or {}).get("type", "Reflective")
+                                    for d in dims},
             }
     for name, info in (session_state.get("pls_constructs") or {}).items():
         if not isinstance(info, dict) or name in variables or name in hoc_dims:
@@ -219,7 +321,7 @@ def get_study_model(session_state, df: pd.DataFrame) -> dict:
         items = [i for i in info.get("items", []) if i in df.columns]
         if items:
             variables[name] = {"role": "Not assigned", "type": info.get("type", "Reflective"),
-                               "items": items, "dimensions": {}}
+                               "items": items, "dimensions": {}, "dimension_types": {}}
     demographics = guess_demographics(df)
     return {
         "source": "pls_model" if variables else "none",

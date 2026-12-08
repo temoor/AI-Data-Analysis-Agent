@@ -137,8 +137,9 @@ for name, info in variables.items():
             continue
         table = vif_table(numeric(df, items))
         for _, row in table.iterrows():
+            measurement = info.get("dimension_types", {}).get(group, "Reflective") if info["dimensions"] else info["type"]
             outer_rows.append({"Variable": name, "Dimension": group if info["dimensions"] else "",
-                               "Measurement": info["type"], "Item": row["Name"],
+                               "Measurement": measurement, "Item": row["Name"],
                                "VIF": row["VIF"], "Tolerance": row["Tolerance"]})
 outer = pd.DataFrame(outer_rows)
 if not outer.empty:

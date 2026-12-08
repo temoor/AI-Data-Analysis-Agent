@@ -21,17 +21,21 @@ if "df" not in st.session_state:
 df = st.session_state["df"]
 model = get_study_model(st.session_state, df)
 
-default = model["demographics"] or guess_demographics(df)
+item_columns = {i for info in model["variables"].values() for i in info["items"]}
+options = [c for c in df.columns if c not in item_columns]
+default = model["demographics"] if model["source"] == "setup" else guess_demographics(df)
 if model["source"] != "setup":
     st.info(
         "ℹ️ Demographic columns were detected automatically. Confirm them in "
-        "Step 2 of the Study Variable Setup on the Home page."
+        "Step 2 of the Study Variable Setup on the Home page and click **Save Study Setup**."
     )
+else:
+    st.caption("Questionnaire items assigned to variables in the Study Variable Setup are not listed here.")
 
 demographics = st.multiselect(
     "Demographic variables",
-    list(df.columns),
-    default=[c for c in default if c in df.columns],
+    options,
+    default=[c for c in default if c in options],
     key="demo_columns",
 )
 
