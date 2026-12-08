@@ -88,7 +88,7 @@ if not isinstance(
         )
 
         st.info(
-            "Please complete **2 Higher Order Construct** first."
+            "Please complete **Higher Order Construct** first."
         )
 
         st.stop()

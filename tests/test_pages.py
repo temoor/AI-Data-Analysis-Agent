@@ -51,7 +51,7 @@ HOC_PATHS = [
     {"hypothesis": "H5", "predictor": "Trust", "outcome": "Loyalty"},
 ]
 
-HOC_PAGES = ("7_2_", "7_3_", "8_1_", "9_1_", "10_")
+HOC_PAGES = ("11_", "12_", "13_", "14_", "15_")
 
 
 def session_for(page, df=DF):
@@ -136,7 +136,7 @@ class TestAllPagesRun(unittest.TestCase):
 class TestResults(unittest.TestCase):
 
     def test_hoc_hypotheses_use_bootstrap_p_values(self):
-        at = open_page("pages/9_1_Higher_Order_PLS_SEM_Results.py")
+        at = open_page("pages/14_Higher_Order_PLS_SEM_Results.py")
         set_bootstrap_samples(at, 300)
         at.button(key="run_hoc_bootstrap").click()
         at.run()
@@ -148,7 +148,7 @@ class TestResults(unittest.TestCase):
         self.assertAlmostEqual(hyp.loc["H5", "p-value (bootstrap)"], boot.loc["H5", "P Values"], places=4)
 
     def test_simple_results_standardised_and_stale_bootstrap_cleared(self):
-        at = open_page("pages/9_PLS_SEM_Results.py")
+        at = open_page("pages/10_PLS_SEM_Results.py")
         paths = frame_with(at, "R² of Outcome").set_index("Hypothesis")
         self.assertTrue((paths["Path Coefficient (β)"].abs() <= 1).all())
         set_bootstrap_samples(at, 200)
@@ -162,16 +162,16 @@ class TestResults(unittest.TestCase):
         self.assertNotIn("pls_bootstrap_results", at.session_state)
 
     def test_measurement_flags_reverse_item_when_not_recoded(self):
-        at = open_page("pages/7_1_Measurement_Model.py", df=RAW)
+        at = open_page("pages/08_Measurement_Model.py", df=RAW)
         messages = " ".join(str(e.value) for e in at.error)
         self.assertIn("TR4", messages)
-        at = open_page("pages/7_1_Measurement_Model.py")
+        at = open_page("pages/08_Measurement_Model.py")
         messages = " ".join(str(e.value) for e in at.error)
         self.assertNotIn("TR4", messages)
 
     def test_cycle_is_rejected(self):
         cyclic = PATHS + [{"Hypothesis": "H6", "Predictor": "Loyalty", "Outcome": "Reliability"}]
-        at = open_page("pages/9_PLS_SEM_Results.py", extra={"pls_structural_paths": cyclic})
+        at = open_page("pages/10_PLS_SEM_Results.py", extra={"pls_structural_paths": cyclic})
         self.assertTrue(any("feedback loop" in str(e.value) for e in at.error))
 
 
@@ -181,7 +181,7 @@ class TestProjectFiles(unittest.TestCase):
         import types
         import zipfile
 
-        with open(os.path.join(ROOT, "pages", "0_Project_Manager.py"), encoding="utf-8") as handle:
+        with open(os.path.join(ROOT, "pages", "00_Project_Manager.py"), encoding="utf-8") as handle:
             source = handle.read()
         cut = source.index("# ---------------------------------------------------------\n# CURRENT PROJECT STATUS")
         header_end = source.index("# ---------------------------------------------------------\n# SESSION STATE KEYS")
@@ -191,7 +191,7 @@ class TestProjectFiles(unittest.TestCase):
         class FakeState(dict):
             pass
 
-        state = FakeState(session_for("pages/9_PLS_SEM_Results.py"))
+        state = FakeState(session_for("pages/10_PLS_SEM_Results.py"))
         fake_st = types.SimpleNamespace(session_state=state)
         namespace = {}
         exec(compile(module_source, "project_manager", "exec"), namespace)

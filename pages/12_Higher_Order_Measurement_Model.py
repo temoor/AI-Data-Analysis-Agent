@@ -89,7 +89,7 @@ if not valid_higher_order_models:
     st.warning("⚠️ No Higher-Order Construct model has been saved yet.")
     st.info(
         "Please define and save your Higher-Order Construct model(s) "
-        "on **2 Higher Order Construct** first."
+        "on **Higher Order Construct** first."
     )
     st.stop()
 

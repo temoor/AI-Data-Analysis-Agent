@@ -47,11 +47,13 @@ st.markdown(
     """
     ### Recommended sequence
 
-    **1. Upload Dataset**  
+    The sidebar pages follow this order.
+
+    **1. Upload Dataset** (Home page; recode reverse-worded items there)  
     ↓  
     **2. Data Quality**  
     ↓  
-    **3. Descriptive Statistics**  
+    **3. Descriptive Statistics and Data Visualization**  
     ↓  
     **4. Reliability Analysis**  
     ↓  
@@ -59,21 +61,21 @@ st.markdown(
     ↓  
     **6. Content Validity Review**  
     ↓  
-    **7. Define PLS-SEM Model**  
+    **7. PLS-SEM Analysis** (define constructs and indicators)  
     ↓  
     **8. Measurement Model**  
     ↓  
-    **9. Higher-Order Construct (if applicable)**  
+    **9. Structural Model**  
     ↓  
-    **10. Structural Model**  
+    **10. PLS-SEM Results**  
     ↓  
-    **11. PLS-SEM Results**  
+    **11–14. Higher-Order track (if applicable):**
+    Higher Order Construct → Higher Order Measurement Model →
+    Higher Order Structural Model → Higher Order PLS-SEM Results  
     ↓  
-    **12. Mediation Analysis (if applicable)**  
+    **15. Mediation Analysis (if applicable)**  
     ↓  
-    **13. Export Results**  
-    ↓  
-    **14. Save Project**
+    **16. Export Results and Save Project** (Project Manager)
     """
 )
 
