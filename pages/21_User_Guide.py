@@ -47,33 +47,40 @@ st.markdown(
     """
     ### Recommended sequence
 
-    **1. Upload Dataset**  
+    The sidebar pages follow this order.
+
+    **1. Home — Upload dataset**, recode reverse-worded items and complete the
+    **Study Variable Setup** (number of items, demographic columns, items →
+    variables/dimensions, variable roles: IV, DV, mediator, moderator, control)  
     ↓  
     **2. Data Quality**  
     ↓  
-    **3. Descriptive Statistics**  
+    **3. Demographic Profile** (frequency tables of respondents)  
     ↓  
-    **4. Reliability Analysis**  
+    **4. Descriptive Statistics** (item, dimension and variable level) and Data Visualization  
     ↓  
-    **5. Exploratory Data Analysis**  
+    **5. Non-Response Bias Test** (early vs late respondents)  
     ↓  
-    **6. Content Validity Review**  
+    **6. Normality Test** (skewness, kurtosis, Shapiro–Wilk, Mardia)  
     ↓  
-    **7. Define PLS-SEM Model**  
+    **7. Reliability Analysis**, Exploratory Data Analysis, Content Validity Review  
     ↓  
-    **8. Measurement Model**  
+    **8. Multicollinearity** (correlations, inner and outer VIF)  
     ↓  
-    **9. Higher-Order Construct (if applicable)**  
+    **9. Common Method Bias** (Harman, full collinearity VIF, marker variable)  
     ↓  
-    **10. Structural Model**  
+    **10. PLS-SEM Analysis → Measurement Model → Structural Model → PLS-SEM Results**  
     ↓  
-    **11. PLS-SEM Results**  
+    **11. Higher-Order track (if applicable):** Higher Order Construct →
+    Higher Order Measurement Model → Higher Order Structural Model →
+    Higher Order PLS-SEM Results  
     ↓  
     **12. Mediation Analysis (if applicable)**  
     ↓  
-    **13. Export Results**  
-    ↓  
-    **14. Save Project**
+    **13. Export results and save the project** (Project Manager)
+
+    💡 The Study Variable Setup can create the PLS-SEM model for you
+    (constructs, higher-order constructs and draft paths from the roles).
     """
 )
 
@@ -81,6 +88,19 @@ st.success(
     "📌 Not every research project requires every module. "
     "For example, Higher-Order Constructs and Mediation Analysis "
     "should only be used when justified by the research framework."
+)
+
+st.header("🧪 Pre-analysis tests at a glance")
+st.markdown(
+    """
+    | Page | What it checks | Rule of thumb |
+    |---|---|---|
+    | **Demographic Profile** | Frequencies and percentages of respondent characteristics | Report in the sample-profile table |
+    | **Non-Response Bias** | Early vs late respondents (Armstrong & Overton, 1977): t-test, Mann–Whitney, χ² | No significant differences (p ≥ .05) |
+    | **Normality Test** | Skewness, kurtosis, Shapiro–Wilk, Mardia's multivariate test | Skewness/kurtosis within ±1 (Hair) or ±2; PLS-SEM does not require normality |
+    | **Multicollinearity** | Correlations, inner VIF (predictors of each DV), outer VIF (items) | VIF < 3 ideal, < 5 acceptable |
+    | **Common Method Bias** | Harman's single factor, full collinearity VIF (Kock, 2015), marker variable | One factor < 50% of variance; all VIF ≤ 3.3 |
+    """
 )
 
 # ============================================================
@@ -669,9 +689,11 @@ st.markdown(
 )
 
 st.warning(
-    "🔐 Security note: Project files use a Python-based project "
-    "serialization format. Only open `.aida` project files from "
-    "trusted sources."
+    "🔐 Security note: Project files are saved as JSON and Parquet "
+    "tables, which cannot run code when opened. Projects saved by older "
+    "versions of this app used a Python format that can; they can only be "
+    "opened after confirming that you trust the file. Save them again to "
+    "convert them to the safe format."
 )
 
 st.info(
@@ -742,19 +764,31 @@ st.header("1️⃣9️⃣ Important Methodological Note")
 
 st.markdown(
     """
-    The PLS-SEM and Higher-Order PLS-SEM modules in this application
-    provide a **research-support PLS-SEM-style implementation**.
+    The PLS-SEM, Higher-Order PLS-SEM and Mediation modules share one
+    estimation engine that implements the **standard PLS-SEM algorithm**
+    (Wold; Lohmöller, 1989) as used by SmartPLS:
 
-    They use transparent computational procedures including:
+    - Standardised indicators; Mode A (reflective) and Mode B
+      (formative) outer weights; **path weighting scheme**;
+      stop criterion 10⁻⁷, max. 300 iterations
+    - Missing values: mean replacement (SmartPLS default) or
+      casewise deletion
+    - Standardised path coefficients, R², adjusted R², f²
+    - Bootstrapping that re-estimates the **complete model** on every
+      sample (paths, specific indirect effects, total effects,
+      outer loadings and weights)
+    - Higher-order constructs: **disjoint two-stage approach**
+      (Sarstedt et al., 2019)
+    - Q² from 10-fold cross-validation on construct scores
 
-    - Composite construct scores
-    - Regression-based structural relationships
-    - Bootstrap resampling
-    - Effect-size diagnostics
-    - Cross-validation-style predictive relevance
+    Point estimates should agree closely with SmartPLS for the same data,
+    model and settings. Bootstrap standard errors differ slightly between
+    programs because the random samples differ. Q² is a cross-validated
+    approximation and is **not identical to SmartPLS blindfolding**.
 
-    These implementations should **not be described as exact
-    reproductions of SmartPLS**.
+    **Reverse-worded items** must be recoded before analysis. Use the
+    *Reverse-Coded Items* section on the Home page; the app flags items
+    that correlate negatively with the rest of their construct.
 
     Researchers should report the actual analytical implementation
     used by this application and provide appropriate methodological

@@ -957,7 +957,7 @@ if detected_structure is not None:
 
         st.dataframe(
             summary_df,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1125,7 +1125,7 @@ if detected_structure is not None:
 
         st.dataframe(
             detected_table,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1646,7 +1646,7 @@ if isinstance(
 
     st.dataframe(
         pd.DataFrame(summary_rows),
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -1712,7 +1712,7 @@ if isinstance(
 
         st.dataframe(
             model_table,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1776,7 +1776,7 @@ if isinstance(
 
     st.plotly_chart(
         figure,
-        use_container_width=True
+        width="stretch"
     )
 
     # --------------------------------------------------------
@@ -1849,7 +1849,7 @@ if isinstance(
             pd.DataFrame(
                 indicator_rows
             ),
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 

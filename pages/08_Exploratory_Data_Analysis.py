@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
 import plotly.express as px
 
 # ==========================================
@@ -40,7 +39,7 @@ st.subheader("👀 Dataset Preview")
 
 st.dataframe(
     df,
-    use_container_width=True
+    width="stretch"
 )
 
 # ==========================================
@@ -116,7 +115,7 @@ if len(questionnaire_columns) > 0:
 
     st.dataframe(
         summary,
-        use_container_width=True
+        width="stretch"
     )
 
 else:
@@ -146,7 +145,7 @@ if len(questionnaire_columns) > 0:
 
     st.plotly_chart(
         fig,
-        use_container_width=True
+        width="stretch"
     )
 
 # ==========================================
@@ -168,7 +167,7 @@ if len(questionnaire_columns) >= 2:
 
     st.plotly_chart(
         fig,
-        use_container_width=True
+        width="stretch"
     )
 
 # ==========================================
@@ -192,7 +191,7 @@ if len(questionnaire_columns) > 0:
 
     st.dataframe(
         distribution_stats,
-        use_container_width=True
+        width="stretch"
     )
 
 # ==========================================
@@ -230,7 +229,7 @@ if len(questionnaire_columns) > 0:
 
     st.dataframe(
         outlier_df,
-        use_container_width=True
+        width="stretch"
     )
 
 # ==========================================
@@ -278,7 +277,7 @@ if len(construct_summary) > 0:
 
     st.dataframe(
         construct_df,
-        use_container_width=True
+        width="stretch"
     )
 
 else:

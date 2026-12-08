@@ -1,5 +1,4 @@
 import streamlit as st
-import pandas as pd
 import plotly.express as px
 
 # ==========================================
@@ -38,7 +37,7 @@ st.subheader("👀 Dataset Preview")
 
 st.dataframe(
     df,
-    use_container_width=True
+    width="stretch"
 )
 
 # ==========================================
@@ -160,14 +159,14 @@ else:
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
         st.subheader("Response Frequencies")
 
         st.dataframe(
             frequency,
-            use_container_width=True
+            width="stretch"
         )
 
     # ======================================
@@ -184,7 +183,7 @@ else:
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
     # ======================================
@@ -200,7 +199,7 @@ else:
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
     # ======================================
@@ -229,7 +228,7 @@ else:
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
     # ======================================
@@ -249,7 +248,7 @@ else:
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
     # ======================================
@@ -284,7 +283,7 @@ else:
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
     # ======================================
@@ -308,5 +307,5 @@ else:
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )

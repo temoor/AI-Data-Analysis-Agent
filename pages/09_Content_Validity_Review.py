@@ -697,7 +697,7 @@ if extracted_reports:
         extracted_df[
             available_columns
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -957,7 +957,7 @@ if saved_reviews:
 
     st.dataframe(
         summary_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -1140,7 +1140,7 @@ if extracted_reports:
 
         st.dataframe(
             coverage_df,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 

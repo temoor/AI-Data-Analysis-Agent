@@ -4,6 +4,8 @@ import numpy as np
 import plotly.graph_objects as go
 from itertools import combinations
 
+from utils.pls_core import run_pls, two_stage_hoc, suggest_reverse_items
+
 # ============================================================
 # PAGE CONFIG
 # ============================================================
@@ -87,7 +89,7 @@ if not valid_higher_order_models:
     st.warning("⚠️ No Higher-Order Construct model has been saved yet.")
     st.info(
         "Please define and save your Higher-Order Construct model(s) "
-        "on **2 Higher Order Construct** first."
+        "on **Higher Order Construct** first."
     )
     st.stop()
 
@@ -116,6 +118,70 @@ st.success(
     f"{len(dimensions)} dimension(s) and "
     f"{sum(len(info.get('items', [])) for info in dimensions.values() if isinstance(info, dict))} indicator(s)."
 )
+
+# ============================================================
+# STAGE-1 PLS MODEL (shared with the Higher-Order Results page)
+# ============================================================
+
+STAGE1_RESULT = None
+STAGE1_BLOCKS = {}
+_hoc_structure = st.session_state.get("pls_higher_order_structural_model")
+_hoc_pairs = []
+if isinstance(_hoc_structure, dict):
+    _hoc_pairs = [
+        (path.get("predictor"), path.get("outcome"))
+        for path in _hoc_structure.get("paths", [])
+        if isinstance(path, dict)
+    ]
+
+try:
+    if _hoc_pairs and any(hoc_name in pair for pair in _hoc_pairs):
+        _, STAGE1_RESULT, _ = two_stage_hoc(
+            df,
+            valid_higher_order_models,
+            st.session_state.get("pls_constructs", {}) or {},
+            _hoc_pairs,
+        )
+    else:
+        _blocks = {
+            name: [i for i in info.get("items", []) if i in df.columns]
+            for name, info in dimensions.items()
+            if isinstance(info, dict)
+        }
+        _blocks = {k: v for k, v in _blocks.items() if v}
+        _modes = {name: dimensions[name].get("type", "Reflective") for name in _blocks}
+        STAGE1_RESULT = run_pls(df, _blocks, [], _modes)
+except ValueError as _error:
+    st.warning(f"⚠️ The PLS algorithm could not be run on all dimensions: {_error}")
+    STAGE1_RESULT = None
+
+if STAGE1_RESULT is not None:
+    STAGE1_BLOCKS = {
+        name: items for name, items in STAGE1_RESULT.blocks.items()
+        if name in dimensions
+    }
+    st.caption(
+        "Dimension loadings and scores come from the PLS-SEM algorithm "
+        + ("(stage 1 of the disjoint two-stage approach with the saved structural model)"
+           if STAGE1_RESULT.paths else "(dimensions estimated without a structural model)")
+        + f", N = {STAGE1_RESULT.n}; missing values replaced by the mean."
+    )
+    _reverse = []
+    for _name, _items in STAGE1_BLOCKS.items():
+        _reverse += [
+            f"{item} ({_name})"
+            for item in _items
+            if STAGE1_RESULT.loadings[_name][item] < 0
+        ]
+        _reverse += [
+            f"{item} ({_name})" for item in suggest_reverse_items(df[_items])
+            if f"{item} ({_name})" not in _reverse
+        ]
+    if _reverse:
+        st.error(
+            "🔴 Possible reverse-worded item(s): " + ", ".join(_reverse)
+            + ". Recode them in the 'Reverse-Coded Items' section of the Home page."
+        )
 
 # ============================================================
 # BASIC DATA INFORMATION
@@ -216,108 +282,32 @@ def cronbach_alpha(data):
     return alpha
 
 
+def _stage1_lookup(data):
+    """Find the dimension whose indicators are exactly `data.columns`."""
+    columns = tuple(data.columns)
+    for name, items in STAGE1_BLOCKS.items():
+        if tuple(items) == columns:
+            return name
+    return None
+
+
 def iterative_mode_a_loadings(data):
     """
-    PLS-style Mode A loading diagnostic.
+    Outer loadings of a dimension from the PLS-SEM algorithm.
 
-    This is a research-support implementation and is not
-    presented as an exact SmartPLS algorithm.
+    Uses the stage-1 model of the disjoint two-stage approach (identical
+    to the Higher-Order Results page) when available; otherwise the
+    dimension is estimated on its own. Loadings keep their sign so that
+    reverse-worded items are visible.
     """
-
-    data = data.apply(
-        pd.to_numeric,
-        errors="coerce"
-    )
-
-    data = data.dropna(
-        axis=0,
-        how="any"
-    )
-
-    if data.shape[1] < 2:
-        return pd.Series(
-            1.0,
-            index=data.columns
-        )
-
-    standardized = (
-        data - data.mean()
-    ) / data.std(
-        ddof=0
-    )
-
-    weights = pd.Series(
-        1.0,
-        index=data.columns
-    )
-
-    weights = weights / np.sqrt(
-        np.sum(weights ** 2)
-    )
-
-    for _ in range(100):
-
-        composite = (
-            standardized *
-            weights
-        ).sum(
-            axis=1
-        )
-
-        new_loadings = standardized.apply(
-            lambda column:
-            column.corr(
-                composite
-            )
-        )
-
-        new_loadings = new_loadings.fillna(
-            0
-        )
-
-        new_weights = (
-            new_loadings.abs()
-        )
-
-        if new_weights.sum() == 0:
-            break
-
-        new_weights = (
-            new_weights /
-            np.sqrt(
-                np.sum(
-                    new_weights ** 2
-                )
-            )
-        )
-
-        if np.max(
-            np.abs(
-                new_weights.values -
-                weights.values
-            )
-        ) < 0.000001:
-
-            weights = new_weights
-            break
-
-        weights = new_weights
-
-    composite = (
-        standardized *
-        weights
-    ).sum(
-        axis=1
-    )
-
-    loadings = standardized.apply(
-        lambda column:
-        column.corr(
-            composite
-        )
-    )
-
-    return loadings.fillna(0)
+    name = _stage1_lookup(data)
+    if name is not None:
+        return STAGE1_RESULT.loadings[name]
+    try:
+        result = run_pls(data, {"dimension": list(data.columns)}, [])
+        return result.loadings["dimension"]
+    except ValueError:
+        return pd.Series(np.nan, index=data.columns)
 
 
 def composite_reliability(loadings):
@@ -455,18 +445,16 @@ def calculate_vif(data):
 
 
 def construct_score(data):
-    """
-    Standardized mean composite score.
-    """
-
-    data = data.apply(
-        pd.to_numeric,
-        errors="coerce"
-    )
-
-    return data.mean(
-        axis=1
-    )
+    """PLS construct score (standardised weighted composite)."""
+    name = _stage1_lookup(data)
+    if name is not None:
+        return STAGE1_RESULT.scores[name].reindex(data.index)
+    try:
+        result = run_pls(data, {"dimension": list(data.columns)}, [])
+        return result.scores["dimension"].reindex(data.index)
+    except ValueError:
+        numeric = data.apply(pd.to_numeric, errors="coerce")
+        return ((numeric - numeric.mean()) / numeric.std()).mean(axis=1)
 
 
 def correlation_matrix(data):
@@ -646,7 +634,7 @@ overview_df = pd.DataFrame(
 
 st.dataframe(
     overview_df,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -696,7 +684,7 @@ if missing_items:
 
     st.dataframe(
         missing_table,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -776,7 +764,7 @@ indicator_stats = pd.DataFrame(
 
 st.dataframe(
     indicator_stats,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -985,7 +973,7 @@ measurement_df = pd.DataFrame(
 
 st.dataframe(
     measurement_df,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -1005,7 +993,11 @@ for dimension_name, loadings in dimension_loadings.items():
 
     for indicator, loading in loadings.items():
 
-        if loading >= 0.708:
+        if pd.isna(loading):
+            status = "Not available"
+        elif loading < 0:
+            status = "Negative – check reverse coding"
+        elif loading >= 0.708:
             status = "Good"
 
         elif loading >= 0.40:
@@ -1038,7 +1030,7 @@ if loading_rows:
 
     st.dataframe(
         loading_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -1118,7 +1110,7 @@ if formative_dimensions:
         pd.DataFrame(
             formative_vif_rows
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -1191,7 +1183,7 @@ if len(reflective_dimensions) >= 2:
             pd.DataFrame(
                 htmt_rows
             ),
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1265,7 +1257,7 @@ if len(reflective_dimensions) >= 2:
 
     st.dataframe(
         fornell_larcker.round(3),
-        use_container_width=True
+        width="stretch"
     )
 
     st.caption(
@@ -1291,61 +1283,54 @@ st.header(
 )
 
 st.write(
-    "Dimension scores are combined to create a standardized "
-    "research-support score for the Higher-Order Construct."
+    "Stage 2 of the disjoint two-stage approach: the dimension scores "
+    "are the indicators of the Higher-Order Construct "
+    f"({'Mode B – formative' if str(hoc_type).lower() == 'formative' else 'Mode A – reflective'})."
 )
 
 dimension_score_table = pd.DataFrame(
     dimension_scores
 )
 
-if not dimension_score_table.empty:
-
-    standardized_dimensions = (
-        dimension_score_table -
-        dimension_score_table.mean()
-    ) / dimension_score_table.std(
-        ddof=0
-    )
-
-    hoc_score = standardized_dimensions.mean(
-        axis=1
-    )
-
-    st.session_state[
-        "pls_higher_order_score"
-    ] = hoc_score
-
-    st.metric(
-        "Mean HOC Score",
-        round(
-            hoc_score.mean(),
-            3
+if dimension_score_table.shape[1] >= 1 and not dimension_score_table.empty:
+    try:
+        stage2 = run_pls(
+            dimension_score_table,
+            {hoc_name: list(dimension_score_table.columns)},
+            [],
+            {hoc_name: hoc_type},
         )
-    )
+        hoc_score = stage2.scores[hoc_name]
+        st.session_state["pls_higher_order_score"] = hoc_score
 
-    st.metric(
-        "HOC Score SD",
-        round(
-            hoc_score.std(),
-            3
+        stage2_table = pd.DataFrame(
+            {
+                "Dimension": list(dimension_score_table.columns),
+                "Loading on HOC": stage2.loadings[hoc_name].values,
+                "Weight": stage2.weights[hoc_name].values,
+            }
         )
-    )
+        st.dataframe(stage2_table.round(3), width="stretch", hide_index=True)
 
-    score_preview = pd.DataFrame(
-        {
-            "Dimension":
-                standardized_dimensions.columns,
-            "Mean Standardized Score":
-                standardized_dimensions.mean().values
-        }
-    )
-
-    st.dataframe(
-        score_preview.round(3),
-        use_container_width=True,
-        hide_index=True
-    )
+        if str(hoc_type).lower() != "formative":
+            hoc_cr = composite_reliability(stage2.loadings[hoc_name])
+            hoc_ave = average_variance_extracted(stage2.loadings[hoc_name])
+            m1, m2 = st.columns(2)
+            with m1:
+                st.metric("HOC Composite Reliability (ρc)", f"{hoc_cr:.3f}" if pd.notna(hoc_cr) else "N/A")
+            with m2:
+                st.metric("HOC AVE", f"{hoc_ave:.3f}" if pd.notna(hoc_ave) else "N/A")
+        else:
+            hoc_vif = calculate_vif(dimension_score_table)
+            st.write("**Collinearity of the dimensions (VIF)**")
+            st.dataframe(
+                pd.DataFrame({"Dimension": hoc_vif.index, "VIF": np.round(hoc_vif.values, 3)}),
+                width="stretch",
+                hide_index=True,
+            )
+            st.caption("Check the significance of the HOC weights with bootstrapping on the Higher-Order Results page.")
+    except ValueError as error:
+        st.warning(f"⚠️ The Higher-Order score could not be estimated: {error}")
 
 # ============================================================
 # GRAPHICAL MEASUREMENT MODEL
@@ -1638,7 +1623,7 @@ fig.update_layout(
 
 st.plotly_chart(
     fig,
-    use_container_width=True
+    width="stretch"
 )
 
 # ============================================================

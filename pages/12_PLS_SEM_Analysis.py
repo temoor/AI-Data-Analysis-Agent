@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
 
 # ============================================================
 # PAGE CONFIG
@@ -77,7 +76,7 @@ st.dataframe(
     pd.DataFrame(
         {"Questionnaire Item": numeric_columns}
     ),
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -219,7 +218,7 @@ if "pls_constructs" in st.session_state:
 
     st.dataframe(
         model_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -292,7 +291,7 @@ if "pls_constructs" in st.session_state:
 
         st.dataframe(
             indicator_df,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 

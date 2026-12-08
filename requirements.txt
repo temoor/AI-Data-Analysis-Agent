@@ -1,7 +1,9 @@
-streamlit
-pandas
-plotly
-openpyxl
-pypdf
-python-docx
-scipy
+streamlit>=1.68,<2
+pandas>=2.2,<4
+numpy>=1.26,<3
+scipy>=1.11
+plotly>=5.20,<8
+openpyxl>=3.1
+pyarrow>=14
+pypdf>=4
+python-docx>=1.1

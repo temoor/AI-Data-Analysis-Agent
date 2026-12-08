@@ -2,6 +2,8 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 
+from utils.pls_core import run_pls, rho_a, suggest_reverse_items
+
 # ============================================================
 # PAGE CONFIG
 # ============================================================
@@ -274,9 +276,7 @@ def pls_style_loadings(data, max_iterations=300, tolerance=1e-7):
             construct_score
         )[0, 1]
 
-        loadings[column] = abs(
-            correlation
-        )
+        loadings[column] = correlation
 
     return pd.Series(
         loadings
@@ -346,6 +346,9 @@ def loading_status(value):
 
     if pd.isna(value):
         return "⚪ Not available"
+
+    if value < 0:
+        return "🔴 Negative – check reverse coding"
 
     if value >= 0.708:
         return "🟢 Good"
@@ -615,6 +618,55 @@ def calculate_htmt(construct_data_1, construct_data_2):
 
 
 # ============================================================
+# PLS MODEL ESTIMATION (shared engine)
+# ============================================================
+
+model_blocks = {
+    name: [item for item in info["items"] if item in df.columns]
+    for name, info in constructs.items()
+}
+model_blocks = {name: items for name, items in model_blocks.items() if items}
+model_modes = {
+    name: constructs[name].get("type", "Reflective")
+    for name in model_blocks
+}
+saved_pairs = [
+    (path["Predictor"], path["Outcome"])
+    for path in st.session_state.get("pls_structural_paths", []) or []
+    if path.get("Predictor") in model_blocks and path.get("Outcome") in model_blocks
+]
+
+measurement_result = None
+estimation_error = None
+for candidate_pairs in ([saved_pairs] if saved_pairs else []) + [[]]:
+    try:
+        measurement_result = run_pls(df, model_blocks, candidate_pairs, model_modes)
+        break
+    except ValueError as error:
+        estimation_error = str(error)
+
+if measurement_result is not None:
+    if saved_pairs and measurement_result.paths:
+        st.caption(
+            "Outer loadings are estimated with the PLS-SEM algorithm "
+            "(path weighting scheme) using the saved structural model, "
+            f"N = {measurement_result.n} (missing values: mean replacement)."
+        )
+    else:
+        st.caption(
+            "No structural model saved yet: outer loadings are estimated "
+            "for each construct separately. Save the structural model to "
+            "obtain the final, model-based loadings."
+        )
+    for note in measurement_result.warnings:
+        st.caption(f"ℹ️ {note}")
+else:
+    st.warning(
+        "⚠️ The PLS algorithm could not be run on the full measurement "
+        f"model ({estimation_error}). A per-construct approximation is shown."
+    )
+
+# ============================================================
 # RESULTS STORAGE
 # ============================================================
 
@@ -712,9 +764,30 @@ for construct_name, information in constructs.items():
             "### 🔗 Indicator Reliability"
         )
 
-        loadings = pls_style_loadings(
-            construct_data
-        )
+        if (
+            measurement_result is not None
+            and construct_name in measurement_result.loadings
+        ):
+            loadings = measurement_result.loadings[construct_name]
+        else:
+            loadings = pls_style_loadings(
+                construct_data
+            )
+
+        reverse_candidates = suggest_reverse_items(construct_data)
+        negative_items = [
+            item for item, value in loadings.items()
+            if not pd.isna(value) and value < 0
+        ]
+        flagged = list(dict.fromkeys(negative_items + reverse_candidates))
+        if flagged:
+            st.error(
+                "🔴 Possible reverse-worded item(s): "
+                + ", ".join(flagged)
+                + ". They correlate negatively with the rest of the "
+                "construct. Recode them in the 'Reverse-Coded Items' "
+                "section of the Home page, then return here."
+            )
 
         loading_rows = []
 
@@ -779,7 +852,7 @@ for construct_name, information in constructs.items():
 
         st.dataframe(
             loading_df,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -803,8 +876,21 @@ for construct_name, information in constructs.items():
         # CONSTRUCT SCORES
         # ----------------------------------------------------
 
-        score = construct_score(
-            construct_data
+        if (
+            measurement_result is not None
+            and construct_name in measurement_result.scores
+        ):
+            score = measurement_result.scores[construct_name]
+        else:
+            score = construct_score(
+                construct_data
+            )
+
+        rho_a_value = (
+            rho_a(measurement_result, construct_name)
+            if measurement_result is not None
+            and construct_name in measurement_result.loadings
+            else np.nan
         )
 
         reflective_construct_scores[
@@ -906,6 +992,9 @@ for construct_name, information in constructs.items():
                 "Cronbach's Alpha":
                     alpha,
 
+                "rho_A":
+                    rho_a_value,
+
                 "Composite Reliability":
                     cr,
 
@@ -976,7 +1065,7 @@ for construct_name, information in constructs.items():
 
             st.dataframe(
                 vif_display,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
@@ -1023,6 +1112,7 @@ if all_construct_results:
 
     numeric_summary_columns = [
         "Cronbach's Alpha",
+        "rho_A",
         "Composite Reliability",
         "AVE"
     ]
@@ -1036,7 +1126,7 @@ if all_construct_results:
 
     st.dataframe(
         summary_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -1064,7 +1154,7 @@ if formative_vif_results:
 
     st.dataframe(
         formative_summary,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -1138,7 +1228,7 @@ if all_loading_results:
 
         st.dataframe(
             weak_display,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1171,7 +1261,7 @@ if all_loading_results:
 
         st.dataframe(
             review_display,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1289,7 +1379,7 @@ if len(reflective_construct_scores) >= 2:
 
         st.dataframe(
             htmt_df,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -1337,7 +1427,7 @@ if len(reflective_construct_scores) >= 2:
 
     st.dataframe(
         fornell_larcker,
-        use_container_width=True
+        width="stretch"
     )
 
     st.info(
@@ -1492,7 +1582,7 @@ if "measurement_model_decisions" in st.session_state:
 
     st.dataframe(
         decisions_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
