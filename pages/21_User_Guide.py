@@ -49,33 +49,38 @@ st.markdown(
 
     The sidebar pages follow this order.
 
-    **1. Upload Dataset** (Home page; recode reverse-worded items there)  
+    **1. Home — Upload dataset**, recode reverse-worded items and complete the
+    **Study Variable Setup** (number of items, demographic columns, items →
+    variables/dimensions, variable roles: IV, DV, mediator, moderator, control)  
     ↓  
     **2. Data Quality**  
     ↓  
-    **3. Descriptive Statistics and Data Visualization**  
+    **3. Demographic Profile** (frequency tables of respondents)  
     ↓  
-    **4. Reliability Analysis**  
+    **4. Descriptive Statistics** (item, dimension and variable level) and Data Visualization  
     ↓  
-    **5. Exploratory Data Analysis**  
+    **5. Non-Response Bias Test** (early vs late respondents)  
     ↓  
-    **6. Content Validity Review**  
+    **6. Normality Test** (skewness, kurtosis, Shapiro–Wilk, Mardia)  
     ↓  
-    **7. PLS-SEM Analysis** (define constructs and indicators)  
+    **7. Reliability Analysis**, Exploratory Data Analysis, Content Validity Review  
     ↓  
-    **8. Measurement Model**  
+    **8. Multicollinearity** (correlations, inner and outer VIF)  
     ↓  
-    **9. Structural Model**  
+    **9. Common Method Bias** (Harman, full collinearity VIF, marker variable)  
     ↓  
-    **10. PLS-SEM Results**  
+    **10. PLS-SEM Analysis → Measurement Model → Structural Model → PLS-SEM Results**  
     ↓  
-    **11–14. Higher-Order track (if applicable):**
-    Higher Order Construct → Higher Order Measurement Model →
-    Higher Order Structural Model → Higher Order PLS-SEM Results  
+    **11. Higher-Order track (if applicable):** Higher Order Construct →
+    Higher Order Measurement Model → Higher Order Structural Model →
+    Higher Order PLS-SEM Results  
     ↓  
-    **15. Mediation Analysis (if applicable)**  
+    **12. Mediation Analysis (if applicable)**  
     ↓  
-    **16. Export Results and Save Project** (Project Manager)
+    **13. Export results and save the project** (Project Manager)
+
+    💡 The Study Variable Setup can create the PLS-SEM model for you
+    (constructs, higher-order constructs and draft paths from the roles).
     """
 )
 
@@ -83,6 +88,19 @@ st.success(
     "📌 Not every research project requires every module. "
     "For example, Higher-Order Constructs and Mediation Analysis "
     "should only be used when justified by the research framework."
+)
+
+st.header("🧪 Pre-analysis tests at a glance")
+st.markdown(
+    """
+    | Page | What it checks | Rule of thumb |
+    |---|---|---|
+    | **Demographic Profile** | Frequencies and percentages of respondent characteristics | Report in the sample-profile table |
+    | **Non-Response Bias** | Early vs late respondents (Armstrong & Overton, 1977): t-test, Mann–Whitney, χ² | No significant differences (p ≥ .05) |
+    | **Normality Test** | Skewness, kurtosis, Shapiro–Wilk, Mardia's multivariate test | Skewness/kurtosis within ±1 (Hair) or ±2; PLS-SEM does not require normality |
+    | **Multicollinearity** | Correlations, inner VIF (predictors of each DV), outer VIF (items) | VIF < 3 ideal, < 5 acceptable |
+    | **Common Method Bias** | Harman's single factor, full collinearity VIF (Kock, 2015), marker variable | One factor < 50% of variance; all VIF ≤ 3.3 |
+    """
 )
 
 # ============================================================

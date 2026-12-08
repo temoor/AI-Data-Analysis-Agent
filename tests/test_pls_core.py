@@ -146,5 +146,52 @@ class TestSurveyData(unittest.TestCase):
         self.assertGreater(q2, 0)
 
 
+class TestDiagnostics(unittest.TestCase):
+
+    def test_mardia_calibration_and_power(self):
+        from utils.diagnostics import mardia
+        rng = np.random.default_rng(0)
+        self.assertGreater(mardia(pd.DataFrame(rng.normal(size=(500, 4))))["Skewness p"], 0.01)
+        self.assertLess(mardia(pd.DataFrame(rng.exponential(size=(500, 4))))["Skewness p"], 0.001)
+
+    def test_harman_detects_single_factor(self):
+        from utils.diagnostics import harman_single_factor
+        rng = np.random.default_rng(1)
+        f = rng.normal(size=500)
+        one = pd.DataFrame({f"x{i}": .9 * f + .44 * rng.normal(size=500) for i in range(10)})
+        self.assertGreater(harman_single_factor(one)["PCA first component (%)"], 50)
+        survey = apply_reverse_coding(make_survey(), ["TR4"], 1, 5)
+        items = [i for v in ITEMS.values() for i in v]
+        self.assertLess(harman_single_factor(survey[items])["Single factor PAF (%)"], 50)
+
+    def test_vif_matches_regression(self):
+        from utils.diagnostics import vif_table
+        rng = np.random.default_rng(2)
+        a = rng.normal(size=400)
+        data = pd.DataFrame({"a": a, "b": a + .5 * rng.normal(size=400), "c": rng.normal(size=400)})
+        vif = vif_table(data).set_index("Name")["VIF"]
+        r2 = ols_standardized(data["b"], data[["a", "c"]])["r2"]
+        self.assertAlmostEqual(vif["b"], 1 / (1 - r2), places=6)
+
+    def test_study_model_from_setup(self):
+        from utils.study import build_variables, draft_paths_from_roles, item_prefix
+        self.assertEqual(item_prefix("TAN1"), "TAN")
+        self.assertEqual(item_prefix("Trust_3"), "Trust")
+        item_map = pd.DataFrame([
+            {"Item": "TAN1", "Variable": "SQ", "Dimension": "Tan", "Include": True},
+            {"Item": "REL1", "Variable": "SQ", "Dimension": "Rel", "Include": True},
+            {"Item": "LOY1", "Variable": "LOY", "Dimension": "", "Include": True},
+            {"Item": "AGE", "Variable": "x", "Dimension": "", "Include": False},
+        ])
+        roles = pd.DataFrame([
+            {"Variable": "SQ", "Role": "Independent Variable (IV)", "Measurement": "Reflective"},
+            {"Variable": "LOY", "Role": "Dependent Variable (DV)", "Measurement": "Reflective"},
+        ])
+        variables = build_variables(item_map, roles, ["TAN1", "REL1", "LOY1", "AGE"])
+        self.assertEqual(set(variables), {"SQ", "LOY"})
+        self.assertEqual(set(variables["SQ"]["dimensions"]), {"Tan", "Rel"})
+        self.assertEqual(draft_paths_from_roles(variables), [("SQ", "LOY")])
+
+
 if __name__ == "__main__":
     unittest.main()

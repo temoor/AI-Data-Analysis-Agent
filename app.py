@@ -7,6 +7,18 @@ from utils.pls_core import (
     apply_reverse_coding,
     detect_likert_columns,
     suggest_reverse_items,
+    find_cycle,
+)
+from utils.study import (
+    ROLE_OPTIONS,
+    MEASUREMENT_OPTIONS,
+    guess_demographics,
+    guess_items,
+    default_item_map,
+    default_variable_table,
+    build_variables,
+    draft_paths_from_roles,
+    role_short,
 )
 
 
@@ -123,6 +135,235 @@ def reverse_coding_section():
         )
     else:
         st.caption("No items are reverse-coded at present.")
+
+
+
+# ==========================================
+# STUDY VARIABLE SETUP
+# ==========================================
+def push_setup_to_pls_model(variables, add_paths):
+    """Write the study setup into the PLS-SEM model keys used by the analysis pages."""
+    constructs, hoc_models, structure_rows = {}, {}, []
+    for name, info in variables.items():
+        if info["dimensions"]:
+            dims = {}
+            for dim, items in info["dimensions"].items():
+                dims[dim] = {"items": list(items), "type": "Reflective"}
+                constructs[dim] = {"type": "Reflective", "items": list(items)}
+                for item in items:
+                    structure_rows.append([name, dim, "Reflective", item])
+            hoc_models[name] = {"name": name, "type": info["type"], "dimensions": dims}
+        else:
+            constructs[name] = {"type": info["type"], "items": list(info["items"])}
+
+    st.session_state["pls_constructs"] = constructs
+    if hoc_models:
+        st.session_state["pls_higher_order_models"] = hoc_models
+        st.session_state["pls_higher_order_model"] = next(iter(hoc_models.values()))
+        st.session_state["pls_structure"] = pd.DataFrame(
+            structure_rows,
+            columns=["Higher_Order_Construct", "Dimension", "Measurement_Type", "Indicator"],
+        )
+    else:
+        for key in ("pls_higher_order_models", "pls_higher_order_model"):
+            st.session_state.pop(key, None)
+
+    for key in (
+        "structural_paths", "hypothesis_counter", "pls_bootstrap_results",
+        "higher_order_bootstrap_results", "mediation_results",
+    ):
+        st.session_state.pop(key, None)
+
+    if not add_paths:
+        return []
+    pairs = draft_paths_from_roles(variables)
+    if hoc_models:
+        paths = [
+            {"hypothesis": f"H{i}", "predictor": a, "outcome": b}
+            for i, (a, b) in enumerate(pairs, start=1)
+        ]
+        st.session_state["pls_higher_order_structural_paths"] = paths
+        st.session_state["pls_higher_order_structural_model"] = {
+            "higher_order_models": hoc_models,
+            "paths": paths,
+            "constructs": list(variables),
+            "confirmed": True,
+        }
+    else:
+        st.session_state["pls_structural_paths"] = [
+            {"Hypothesis": f"H{i}", "Predictor": a, "Outcome": b}
+            for i, (a, b) in enumerate(pairs, start=1)
+        ]
+    return pairs
+
+
+def study_setup_section():
+    df_current = st.session_state["df"]
+    saved = st.session_state.get("study_setup") or {}
+
+    st.header("🧭 Study Variable Setup")
+    st.write(
+        "Tell the app how your questionnaire is organised: which columns "
+        "are **demographics**, which questions belong to which **variable** "
+        "(and dimension), and the **role** of each variable. Every analysis "
+        "page (descriptives, normality, non-response bias, multicollinearity, "
+        "common method bias …) uses this setup."
+    )
+
+    signature = st.session_state.get("dataset_signature", "")
+    if st.session_state.get("_setup_base_signature") != signature or "_setup_base" not in st.session_state:
+        default_demo = guess_demographics(df_current)
+        candidates = guess_items(df_current, [])
+        if isinstance(saved.get("item_map"), pd.DataFrame):
+            base = saved["item_map"].copy()
+        else:
+            base = default_item_map(df_current, st.session_state, candidates)
+            base["Include"] = ~base["Item"].isin(default_demo)
+        st.session_state["_setup_base"] = base.reset_index(drop=True)
+        st.session_state["_setup_base_signature"] = signature
+        st.session_state["_setup_roles"] = saved.get("variables")
+        st.session_state["_setup_demo_default"] = saved.get("demographics", default_demo)
+
+    # ---- Step 1: number of questions -------------------------------
+    st.subheader("Step 1 — Number of questionnaire items")
+    base = st.session_state["_setup_base"]
+    expected = st.number_input(
+        "How many questionnaire items (questions) does your survey have?",
+        min_value=0,
+        value=int(saved.get("expected_items") or int(base["Include"].sum())),
+        step=1,
+        key="setup_expected_items",
+    )
+
+    # ---- Step 2: demographics --------------------------------------
+    st.subheader("Step 2 — Demographic variables")
+    demographics = st.multiselect(
+        "Columns that contain demographic information (gender, age, education …)",
+        options=list(df_current.columns),
+        default=[c for c in st.session_state["_setup_demo_default"] if c in df_current.columns],
+        key="setup_demographics",
+    )
+
+    # ---- Step 3: items → variables / dimensions ---------------------
+    st.subheader("Step 3 — Assign items to variables and dimensions")
+    st.caption(
+        "Type the variable name for each item. Fill **Dimension** only for "
+        "multidimensional (higher-order) variables. Untick **Include** for "
+        "items that are not part of the measurement model."
+    )
+    item_map = st.data_editor(
+        base,
+        key="setup_item_editor",
+        hide_index=True,
+        width="stretch",
+        num_rows="fixed",
+        column_config={
+            "Item": st.column_config.TextColumn("Item / Question", disabled=True),
+            "Variable": st.column_config.TextColumn("Variable (type a name)"),
+            "Dimension": st.column_config.TextColumn("Dimension (optional)"),
+            "Include": st.column_config.CheckboxColumn("Include"),
+        },
+    )
+    item_map = item_map.copy()
+    item_map["Variable"] = item_map["Variable"].fillna("").astype(str).str.strip()
+    item_map["Dimension"] = item_map["Dimension"].fillna("").astype(str).str.strip()
+    item_map.loc[item_map["Item"].isin(demographics), "Include"] = False
+
+    # ---- Step 4: variable roles ------------------------------------
+    st.subheader("Step 4 — Classify the variables")
+    roles_base = default_variable_table(item_map, st.session_state.get("_setup_roles"))
+    roles_key = "setup_roles_editor_" + str(abs(hash(tuple(roles_base["Variable"]))))
+    roles = st.data_editor(
+        roles_base,
+        key=roles_key,
+        hide_index=True,
+        width="stretch",
+        num_rows="fixed",
+        column_config={
+            "Variable": st.column_config.TextColumn("Variable", disabled=True),
+            "Role": st.column_config.SelectboxColumn("Variable type / role", options=ROLE_OPTIONS, required=True),
+            "Measurement": st.column_config.SelectboxColumn("Measurement", options=MEASUREMENT_OPTIONS, required=True),
+        },
+    )
+    st.session_state["_setup_roles"] = roles
+
+    variables = build_variables(item_map, roles, df_current.columns)
+    assigned = sum(len(v["items"]) for v in variables.values())
+
+    summary = pd.DataFrame(
+        [
+            {
+                "Variable": name,
+                "Role": role_short(info["role"]),
+                "Measurement": info["type"],
+                "Dimensions": len(info["dimensions"]),
+                "Items": len(info["items"]),
+                "Item list": ", ".join(info["items"]),
+            }
+            for name, info in variables.items()
+        ]
+    )
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Items expected", int(expected))
+    m2.metric("Items assigned", assigned)
+    m3.metric("Variables", len(variables))
+    m4.metric("Demographic columns", len(demographics))
+    if expected and assigned != expected:
+        st.warning(
+            f"⚠️ You said the questionnaire has {int(expected)} items, but "
+            f"{assigned} items are assigned to variables. Check Step 3."
+        )
+    unassigned_roles = [n for n, v in variables.items() if v["role"] == "Not assigned"]
+    if unassigned_roles:
+        st.info("ℹ️ Role not yet selected for: " + ", ".join(unassigned_roles))
+    if not summary.empty:
+        st.dataframe(summary, width="stretch", hide_index=True)
+
+    if st.button("💾 Save Study Setup", type="primary", key="save_study_setup"):
+        if not variables:
+            st.error("❌ Assign at least one item to a variable.")
+        else:
+            st.session_state["study_setup"] = {
+                "expected_items": int(expected),
+                "demographics": list(demographics),
+                "item_map": item_map.reset_index(drop=True),
+                "variables": roles.reset_index(drop=True),
+            }
+            st.session_state["_setup_base"] = item_map.reset_index(drop=True)
+            st.success("✅ Study setup saved. All analysis pages now use it.")
+
+    if st.session_state.get("study_setup"):
+        with st.expander("⚙️ Use this setup as the PLS-SEM model (optional)"):
+            st.write(
+                "Creates the constructs (and higher-order constructs for "
+                "variables with dimensions) on the PLS-SEM pages from this "
+                "setup. Optionally drafts structural paths from the roles: "
+                "IV → Mediator, Mediator → DV, IV → DV and Control → DV. "
+                "Moderators are not added. Review the model on the "
+                "Structural Model pages afterwards."
+            )
+            draft = draft_paths_from_roles(variables)
+            add_paths = st.checkbox(
+                f"Also draft {len(draft)} structural path(s) from the roles",
+                value=bool(draft),
+                key="setup_add_paths",
+            )
+            if add_paths and draft:
+                st.write("; ".join(f"{a} → {b}" for a, b in draft))
+            confirm = st.checkbox(
+                "I understand this replaces the current PLS-SEM measurement model "
+                "(and structural paths, if ticked above).",
+                key="setup_confirm_push",
+            )
+            if st.button("Create PLS-SEM model from setup", disabled=not confirm, key="setup_push"):
+                if add_paths and find_cycle(draft):
+                    st.error("❌ The drafted paths contain a feedback loop.")
+                else:
+                    pairs = push_setup_to_pls_model(variables, add_paths)
+                    st.success(
+                        f"✅ Created {len(variables)} variable(s)"
+                        + (f" and {len(pairs)} path(s)." if add_paths else ".")
+                    )
 
 
 # ==========================================
@@ -245,6 +486,8 @@ if uploaded_file is not None:
                 "higher_order_measurement_notes",
                 "pls_higher_order_score",
                 "reverse_coded_items", "reverse_scale",
+                "study_setup", "_setup_base", "_setup_base_signature",
+                "_setup_roles", "_setup_demo_default",
             ]
             for key in dataset_dependent_keys:
                 st.session_state.pop(key, None)
@@ -306,6 +549,7 @@ if uploaded_file is not None:
     st.write(list(df.columns))
 
     reverse_coding_section()
+    study_setup_section()
 
 elif "df" in st.session_state:
     # Keep the already loaded dataset visible after navigation/reruns.
@@ -322,6 +566,7 @@ elif "df" in st.session_state:
     with st.expander("👀 View active dataset"):
         st.dataframe(df.head(20), width="stretch")
     reverse_coding_section()
+    study_setup_section()
 else:
     st.info(
         "Upload your Excel or CSV dataset once. The dataset will remain "

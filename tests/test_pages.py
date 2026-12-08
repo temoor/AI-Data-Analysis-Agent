@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import pandas as pd  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from dummy_data import ITEMS, make_survey, structure_sheet  # noqa: E402
@@ -51,7 +52,31 @@ HOC_PATHS = [
     {"hypothesis": "H5", "predictor": "Trust", "outcome": "Loyalty"},
 ]
 
-HOC_PAGES = ("11_", "12_", "13_", "14_", "15_")
+HOC_PAGES = ("Higher_Order", "Mediation")
+
+
+def study_setup():
+    rows = []
+    for dim in ["Tangibility", "Reliability", "Responsiveness"]:
+        for item in ITEMS[dim]:
+            rows.append({"Item": item, "Variable": "Service_Quality", "Dimension": dim, "Include": True})
+    for var in ["Trust", "Satisfaction", "Loyalty"]:
+        for item in ITEMS[var]:
+            rows.append({"Item": item, "Variable": var, "Dimension": "", "Include": True})
+    roles = pd.DataFrame(
+        [
+            {"Variable": "Service_Quality", "Role": "Independent Variable (IV)", "Measurement": "Reflective"},
+            {"Variable": "Trust", "Role": "Mediator", "Measurement": "Reflective"},
+            {"Variable": "Satisfaction", "Role": "Mediator", "Measurement": "Reflective"},
+            {"Variable": "Loyalty", "Role": "Dependent Variable (DV)", "Measurement": "Reflective"},
+        ]
+    )
+    return {
+        "expected_items": 19,
+        "demographics": ["Gender", "Age"],
+        "item_map": pd.DataFrame(rows),
+        "variables": roles,
+    }
 
 
 def session_for(page, df=DF):
@@ -61,6 +86,7 @@ def session_for(page, df=DF):
         "pls_structure": structure_sheet(),
         "excel_structure_detected": True,
         "dataset_file_name": "dummy_survey.xlsx",
+        "study_setup": study_setup(),
     }
     if df is DF:
         state.update(reverse_coded_items=["TR4"], reverse_scale=(1, 5))
@@ -136,7 +162,7 @@ class TestAllPagesRun(unittest.TestCase):
 class TestResults(unittest.TestCase):
 
     def test_hoc_hypotheses_use_bootstrap_p_values(self):
-        at = open_page("pages/14_Higher_Order_PLS_SEM_Results.py")
+        at = open_page("pages/19_Higher_Order_PLS_SEM_Results.py")
         set_bootstrap_samples(at, 300)
         at.button(key="run_hoc_bootstrap").click()
         at.run()
@@ -148,7 +174,7 @@ class TestResults(unittest.TestCase):
         self.assertAlmostEqual(hyp.loc["H5", "p-value (bootstrap)"], boot.loc["H5", "P Values"], places=4)
 
     def test_simple_results_standardised_and_stale_bootstrap_cleared(self):
-        at = open_page("pages/10_PLS_SEM_Results.py")
+        at = open_page("pages/15_PLS_SEM_Results.py")
         paths = frame_with(at, "R² of Outcome").set_index("Hypothesis")
         self.assertTrue((paths["Path Coefficient (β)"].abs() <= 1).all())
         set_bootstrap_samples(at, 200)
@@ -162,17 +188,71 @@ class TestResults(unittest.TestCase):
         self.assertNotIn("pls_bootstrap_results", at.session_state)
 
     def test_measurement_flags_reverse_item_when_not_recoded(self):
-        at = open_page("pages/08_Measurement_Model.py", df=RAW)
+        at = open_page("pages/13_Measurement_Model.py", df=RAW)
         messages = " ".join(str(e.value) for e in at.error)
         self.assertIn("TR4", messages)
-        at = open_page("pages/08_Measurement_Model.py")
+        at = open_page("pages/13_Measurement_Model.py")
         messages = " ".join(str(e.value) for e in at.error)
         self.assertNotIn("TR4", messages)
 
     def test_cycle_is_rejected(self):
         cyclic = PATHS + [{"Hypothesis": "H6", "Predictor": "Loyalty", "Outcome": "Reliability"}]
-        at = open_page("pages/10_PLS_SEM_Results.py", extra={"pls_structural_paths": cyclic})
+        at = open_page("pages/15_PLS_SEM_Results.py", extra={"pls_structural_paths": cyclic})
         self.assertTrue(any("feedback loop" in str(e.value) for e in at.error))
+
+
+class TestNewPages(unittest.TestCase):
+
+    def test_descriptive_levels(self):
+        at = open_page("pages/03_Descriptive_Statistics.py")
+        variables = frame_with(at, "Role").set_index("Variable")
+        self.assertEqual(variables.loc["Service_Quality", "Dimensions"], 3)
+        self.assertEqual(variables.loc["Loyalty", "Role"], "DV")
+        dims = frame_with(at, "Dimension")
+        self.assertIn("Tangibility", set(dims["Dimension"]))
+        items = frame_with(at, "Item")
+        self.assertNotIn("Gender", set(items["Item"]))
+        self.assertNotIn("Age", set(items["Item"]))
+
+    def test_home_page_setup_autodetects_and_saves(self):
+        at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=600)
+        at.session_state["df"] = DF.copy()
+        at.session_state["df_raw"] = RAW.copy()
+        at.session_state["dataset_signature"] = "x"
+        at.run()
+        self.assertEqual(len(at.exception), 0)
+        self.assertEqual(at.number_input(key="setup_expected_items").value, 19)
+        self.assertEqual(set(at.multiselect(key="setup_demographics").value), {"Gender", "Age"})
+        at.button(key="save_study_setup").click()
+        at.run()
+        self.assertEqual(len(at.exception), 0)
+        setup = at.session_state["study_setup"]
+        variables = set(setup["item_map"]["Variable"])
+        self.assertEqual(variables, {"TAN", "REL", "RES", "TR", "SAT", "LOY"})
+
+    def test_demographic_profile(self):
+        at = open_page("pages/02_Demographic_Profile.py")
+        profile = frame_with(at, "Characteristic")
+        self.assertIn("Gender", set(profile["Characteristic"]))
+        self.assertTrue(any("–" in str(c) for c in profile["Category"]))  # age grouped
+
+    def test_common_method_bias_not_indicated(self):
+        at = open_page("pages/11_Common_Method_Bias.py")
+        fc = frame_with(at, "Assessment")
+        self.assertTrue((fc["VIF"] <= 3.3).all())
+        self.assertTrue(any("not a concern" in str(e.value) for e in at.success))
+
+    def test_non_response_bias_and_normality_run(self):
+        at = open_page("pages/05_Non_Response_Bias.py")
+        self.assertTrue(any("Welch t" in d.value.columns for d in at.dataframe))
+        at = open_page("pages/06_Normality_Test.py")
+        self.assertTrue(any("Shapiro-Wilk p" in d.value.columns for d in at.dataframe))
+
+    def test_inner_vif_from_roles(self):
+        at = open_page("pages/10_Multicollinearity.py")
+        inner = frame_with(at, "Dependent")
+        self.assertIn("Loyalty", set(inner["Dependent"]))
+        self.assertTrue((inner["VIF"] < 5).all())
 
 
 class TestProjectFiles(unittest.TestCase):
@@ -191,7 +271,7 @@ class TestProjectFiles(unittest.TestCase):
         class FakeState(dict):
             pass
 
-        state = FakeState(session_for("pages/10_PLS_SEM_Results.py"))
+        state = FakeState(session_for("pages/15_PLS_SEM_Results.py"))
         fake_st = types.SimpleNamespace(session_state=state)
         namespace = {}
         exec(compile(module_source, "project_manager", "exec"), namespace)
