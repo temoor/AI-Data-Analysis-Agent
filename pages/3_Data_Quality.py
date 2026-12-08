@@ -97,7 +97,7 @@ st.subheader("👀 Dataset Preview")
 
 st.dataframe(
     df.head(10),
-    use_container_width=True
+    width="stretch"
 )
 
 # ==========================================
@@ -127,7 +127,7 @@ else:
 
     st.dataframe(
         missing_table,
-        use_container_width=True
+        width="stretch"
     )
 
 # ==========================================
@@ -199,7 +199,7 @@ datatype_table = pd.DataFrame({
 
 st.dataframe(
     datatype_table,
-    use_container_width=True
+    width="stretch"
 )
 
 # ==========================================
@@ -230,9 +230,45 @@ if likert_scale != "Do not check Likert range":
     minimum_value = int(scale_parts[0])
     maximum_value = int(scale_parts[1])
 
+    # Default: questionnaire items of the saved model; otherwise numeric
+    # columns that do not look like IDs or demographics.
+    model_items = []
+    for info in (st.session_state.get("pls_constructs") or {}).values():
+        if isinstance(info, dict):
+            model_items += info.get("items", [])
+    for model in (st.session_state.get("pls_higher_order_models") or {}).values():
+        if isinstance(model, dict):
+            for dim in (model.get("dimensions") or {}).values():
+                if isinstance(dim, dict):
+                    model_items += dim.get("items", [])
+    structure = st.session_state.get("pls_structure")
+    if isinstance(structure, pd.DataFrame) and "Indicator" in structure.columns:
+        model_items += [str(i).strip() for i in structure["Indicator"].dropna()]
+    model_items = [c for c in dict.fromkeys(model_items) if c in numeric_columns]
+
+    non_item_words = ("id", "age", "year", "income", "salary", "experience", "code", "number", "no")
+
+    def looks_like_item(column):
+        name = str(column).strip().lower().replace("-", "_").replace(" ", "_")
+        tokens = set(name.split("_"))
+        if tokens & set(non_item_words) or name in non_item_words:
+            return False
+        if df[column].nunique(dropna=True) == df[column].notna().sum() and df[column].notna().sum() > 20:
+            return False
+        return True
+
+    default_columns = model_items or [c for c in numeric_columns if looks_like_item(c)]
+
+    columns_to_check = st.multiselect(
+        "Questionnaire items to check",
+        list(numeric_columns),
+        default=default_columns,
+        help="ID, age and other non-Likert variables are excluded by default.",
+    )
+
     invalid_results = []
 
-    for column in numeric_columns:
+    for column in columns_to_check:
 
         values = df[column].dropna()
 
@@ -276,7 +312,7 @@ if likert_scale != "Do not check Likert range":
 
         st.dataframe(
             invalid_table,
-            use_container_width=True
+            width="stretch"
         )
 
 # ==========================================
@@ -323,7 +359,7 @@ completeness_table = pd.DataFrame({
 
 st.dataframe(
     completeness_table,
-    use_container_width=True
+    width="stretch"
 )
 
 # ==========================================
@@ -373,7 +409,7 @@ summary_table = pd.DataFrame(summary)
 
 st.dataframe(
     summary_table,
-    use_container_width=True
+    width="stretch"
 )
 
 st.info(

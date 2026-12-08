@@ -1,5 +1,7 @@
 import streamlit as st
 import pandas as pd
+
+from utils.pls_core import find_cycle
 import plotly.graph_objects as go
 
 
@@ -679,6 +681,20 @@ if len(available_constructs) >= 2:
                 "⚠️ This structural path already exists."
             )
 
+        elif find_cycle(
+            [(p["predictor"], p["outcome"]) for p in paths]
+            + [(predictor_construct, outcome_construct)]
+        ):
+
+            st.error(
+                "❌ This path would create a feedback loop ("
+                + " → ".join(find_cycle(
+                    [(p["predictor"], p["outcome"]) for p in paths]
+                    + [(predictor_construct, outcome_construct)]
+                ))
+                + "). PLS-SEM requires a recursive model."
+            )
+
         else:
 
             hypothesis = next_hypothesis_number(
@@ -737,7 +753,7 @@ if paths:
 
     st.dataframe(
         path_table,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -1003,7 +1019,7 @@ if paths:
 
     st.plotly_chart(
         structural_figure,
-        use_container_width=True
+        width="stretch"
     )
 
 else:
@@ -1218,7 +1234,7 @@ if isinstance(
 
         st.dataframe(
             saved_table,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 

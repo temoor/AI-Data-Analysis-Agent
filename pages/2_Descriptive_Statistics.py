@@ -1,5 +1,4 @@
 import streamlit as st
-import pandas as pd
 
 st.set_page_config(
     page_title="Descriptive Statistics",
@@ -22,14 +21,14 @@ st.success("✅ Dataset loaded from Home page!")
 
 # Dataset Preview
 st.subheader("👀 Dataset Preview")
-st.dataframe(df, use_container_width=True)
+st.dataframe(df, width="stretch")
 
 # Descriptive Statistics
 st.subheader("📊 Descriptive Statistics")
 
 st.dataframe(
     df.describe(include="all"),
-    use_container_width=True
+    width="stretch"
 )
 
 # Numeric Columns

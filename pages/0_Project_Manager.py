@@ -1,9 +1,12 @@
 import streamlit as st
 import pandas as pd
+import json
 import pickle
 import zipfile
 import io
 from datetime import datetime
+
+import numpy as np
 
 
 # ---------------------------------------------------------
@@ -42,124 +45,178 @@ SESSION_KEYS = [
     "reliability_results",
     "eda_results",
     "mediation_results",
+    "structural_paths",
+    "hypothesis_counter",
+    "higher_order_measurement_decision",
+    "higher_order_measurement_notes",
+    "expert_reviews",
+    "expert_reports",
+    "reverse_coded_items",
+    "reverse_scale",
 ]
+
+# Results that are recalculated quickly and are not stored in projects.
+NOT_SAVED_KEYS = {
+    "mediation_results",
+}
 
 
 # ---------------------------------------------------------
 # CREATE PROJECT PACKAGE
 # ---------------------------------------------------------
+FORMAT_VERSION = 2
+
+
+def _to_jsonable(value, tables, prefix):
+    """Convert session values into JSON + Parquet tables (no code execution on load)."""
+    if isinstance(value, pd.DataFrame):
+        name = f"tables/{prefix}_{len(tables)}.parquet"
+        frame = value.copy()
+        frame.columns = [str(c) for c in frame.columns]
+        tables[name] = frame
+        return {"__dataframe__": name}
+    if isinstance(value, pd.Series):
+        name = f"tables/{prefix}_{len(tables)}.parquet"
+        tables[name] = value.to_frame(name=str(value.name) if value.name is not None else "value")
+        return {"__series__": name}
+    if isinstance(value, dict):
+        return {
+            "__dict__": [
+                [_to_jsonable(k, tables, prefix), _to_jsonable(v, tables, prefix)]
+                for k, v in value.items()
+            ]
+        }
+    if isinstance(value, tuple):
+        return {"__tuple__": [_to_jsonable(v, tables, prefix) for v in value]}
+    if isinstance(value, (list, set)):
+        return [_to_jsonable(v, tables, prefix) for v in value]
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        return None if np.isnan(value) else float(value)
+    if isinstance(value, float) and np.isnan(value):
+        return None
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise TypeError(type(value).__name__)
+
+
+def _from_jsonable(value, archive):
+    if isinstance(value, list):
+        return [_from_jsonable(v, archive) for v in value]
+    if isinstance(value, dict):
+        if "__dataframe__" in value:
+            return pd.read_parquet(io.BytesIO(archive.read(value["__dataframe__"])))
+        if "__series__" in value:
+            frame = pd.read_parquet(io.BytesIO(archive.read(value["__series__"])))
+            return frame.iloc[:, 0]
+        if "__tuple__" in value:
+            return tuple(_from_jsonable(v, archive) for v in value["__tuple__"])
+        if "__dict__" in value:
+            result = {}
+            for k, v in value["__dict__"]:
+                key = _from_jsonable(k, archive)
+                if isinstance(key, list):
+                    key = tuple(key)
+                result[key] = _from_jsonable(v, archive)
+            return result
+        return {k: _from_jsonable(v, archive) for k, v in value.items()}
+    return value
+
+
 def create_project_package(project_name):
-    """Create a downloadable .aida project package."""
+    """Create a downloadable .aida project package (JSON + Parquet)."""
 
+    keys = ["df", "df_raw", "pls_structure", "excel_structure_detected"]
+    keys += [k for k in SESSION_KEYS if k not in NOT_SAVED_KEYS]
+    keys = list(dict.fromkeys(keys))
+
+    tables = {}
     project_data = {}
-
-    # Save dataframe
-    if "df" in st.session_state:
-        project_data["df"] = st.session_state["df"]
-
-    for metadata_key in [
-        "dataset_file_name", "dataset_questionnaire_sheet",
-        "dataset_structure_sheet",
-    "dataset_signature",
-    "excel_sheet_names", "excel_sheet_names",
-        "dataset_signature"
-    ]:
-        if metadata_key in st.session_state:
-            project_data[metadata_key] = st.session_state[metadata_key]
-
-    # Save structure information
-    if "pls_structure" in st.session_state:
-        project_data["pls_structure"] = st.session_state["pls_structure"]
-
-    if "excel_structure_detected" in st.session_state:
-        project_data["excel_structure_detected"] = st.session_state[
-            "excel_structure_detected"
-        ]
-
-    # Save analysis/session information
-    for key in SESSION_KEYS:
-        if key in st.session_state:
-            project_data[key] = st.session_state[key]
+    skipped = []
+    for index, key in enumerate(keys):
+        if key not in st.session_state:
+            continue
+        try:
+            project_data[key] = _to_jsonable(st.session_state[key], tables, f"k{index}")
+        except (TypeError, ValueError):
+            skipped.append(key)
 
     metadata = {
         "project_name": project_name,
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "application": "AI Data Analysis Agent",
         "project_format": "AIDA Project",
+        "format_version": FORMAT_VERSION,
+        "skipped_keys": skipped,
     }
 
-    complete_project = {
-        "metadata": metadata,
-        "project_data": project_data,
-    }
-
-    # Create ZIP-based project file
     package_buffer = io.BytesIO()
-
-    with zipfile.ZipFile(
-        package_buffer,
-        mode="w",
-        compression=zipfile.ZIP_DEFLATED
-    ) as project_zip:
-
+    with zipfile.ZipFile(package_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as project_zip:
         project_zip.writestr(
-            "project.pkl",
-            pickle.dumps(complete_project)
+            "project.json",
+            json.dumps({"metadata": metadata, "project_data": project_data}, ensure_ascii=False),
         )
-
+        for name, frame in tables.items():
+            buffer = io.BytesIO()
+            frame.to_parquet(buffer, index=True)
+            project_zip.writestr(name, buffer.getvalue())
         project_zip.writestr(
             "project_info.txt",
             (
                 f"Project Name: {project_name}\n"
                 f"Created: {metadata['created_at']}\n"
                 f"Application: AI Data Analysis Agent\n"
-                f"Format: AIDA Project\n"
-            )
+                f"Format: AIDA Project v{FORMAT_VERSION} (JSON + Parquet)\n"
+            ),
         )
 
     package_buffer.seek(0)
-
     return package_buffer.getvalue()
 
 
 # ---------------------------------------------------------
 # OPEN PROJECT PACKAGE
 # ---------------------------------------------------------
-def open_project_package(uploaded_file):
+
+def open_project_package(uploaded_file, allow_legacy=False):
     """Open and restore an AIDA project."""
 
-    uploaded_bytes = uploaded_file.read()
+    uploaded_bytes = uploaded_file.getvalue()
 
-    package_buffer = io.BytesIO(uploaded_bytes)
+    with zipfile.ZipFile(io.BytesIO(uploaded_bytes), "r") as project_zip:
+        names = project_zip.namelist()
+        if "project.json" in names:
+            project = json.loads(project_zip.read("project.json").decode("utf-8"))
+            metadata = project.get("metadata", {})
+            project_data = {
+                key: _from_jsonable(value, project_zip)
+                for key, value in project.get("project_data", {}).items()
+            }
+        elif "project.pkl" in names:
+            if not allow_legacy:
+                raise PermissionError(
+                    "This project was saved by an older version in a format that "
+                    "can execute code when opened. Tick 'I created this project file "
+                    "myself and trust it' to open it, then save it again to convert "
+                    "it to the new safe format."
+                )
+            project = pickle.loads(project_zip.read("project.pkl"))
+            metadata = project.get("metadata", {})
+            project_data = project.get("project_data", {})
+        else:
+            raise ValueError("This file is not a valid AIDA project.")
 
-    with zipfile.ZipFile(package_buffer, "r") as project_zip:
-
-        if "project.pkl" not in project_zip.namelist():
-            raise ValueError(
-                "This file is not a valid AIDA project."
-            )
-
-        project_bytes = project_zip.read("project.pkl")
-
-    project = pickle.loads(project_bytes)
-
-    metadata = project.get("metadata", {})
-    project_data = project.get("project_data", {})
-
-    # Clear old project data
-    keys_to_clear = [
-        "df",
-        "pls_structure",
-        "excel_structure_detected",
-    ] + SESSION_KEYS
-
+    keys_to_clear = ["df", "df_raw", "pls_structure", "excel_structure_detected"] + SESSION_KEYS
+    keys_to_clear += ["pls_bootstrap_results", "higher_order_bootstrap_results"]
     for key in keys_to_clear:
-        if key in st.session_state:
-            del st.session_state[key]
+        st.session_state.pop(key, None)
 
-    # Restore project
     for key, value in project_data.items():
         st.session_state[key] = value
+
+    if "df" in st.session_state and "df_raw" not in st.session_state:
+        st.session_state["df_raw"] = st.session_state["df"].copy()
 
     return metadata
 
@@ -241,7 +298,7 @@ project_name = st.text_input(
 if st.button(
     "💾 Create Optional Project Backup",
     type="primary",
-    use_container_width=True
+    width="stretch"
 ):
 
     if "df" not in st.session_state:
@@ -280,7 +337,7 @@ if st.button(
                 data=project_bytes,
                 file_name=file_name,
                 mime="application/octet-stream",
-                use_container_width=True
+                width="stretch"
             )
 
         except Exception as e:
@@ -309,16 +366,23 @@ uploaded_project = st.file_uploader(
 
 if uploaded_project is not None:
 
+    allow_legacy = st.checkbox(
+        "I created this project file myself and trust it "
+        "(only needed for projects saved by older versions of this app)",
+        key="allow_legacy_project",
+    )
+
     if st.button(
         "📂 Open Project",
         type="primary",
-        use_container_width=True
+        width="stretch"
     ):
 
         try:
 
             metadata = open_project_package(
-                uploaded_project
+                uploaded_project,
+                allow_legacy=allow_legacy,
             )
 
             st.success(
@@ -402,7 +466,7 @@ if "df" in st.session_state:
 
     st.dataframe(
         info_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 

@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
+
+from utils.pls_core import find_cycle
 
 # ============================================================
 # PAGE CONFIG
@@ -123,7 +124,7 @@ construct_info_df = pd.DataFrame(
 
 st.dataframe(
     construct_info_df,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -132,10 +133,21 @@ st.dataframe(
 # ============================================================
 
 if "structural_paths" not in st.session_state:
-    st.session_state["structural_paths"] = []
+    # Start from the saved model (e.g. after opening a project) so that
+    # previously saved paths are not lost when the model is edited.
+    st.session_state["structural_paths"] = [
+        dict(path)
+        for path in st.session_state.get("pls_structural_paths", []) or []
+    ]
 
 if "hypothesis_counter" not in st.session_state:
-    st.session_state["hypothesis_counter"] = 0
+    numbers = [
+        int(str(path.get("Hypothesis", ""))[1:])
+        for path in st.session_state["structural_paths"]
+        if str(path.get("Hypothesis", "")).startswith("H")
+        and str(path.get("Hypothesis", ""))[1:].isdigit()
+    ]
+    st.session_state["hypothesis_counter"] = max(numbers, default=0)
 
 # ============================================================
 # ADD PATH MANUALLY
@@ -199,6 +211,21 @@ if st.button(
         st.error(
             "❌ A construct cannot be connected "
             "to itself."
+        )
+
+    elif find_cycle(
+        [(p["Predictor"], p["Outcome"]) for p in st.session_state["structural_paths"]]
+        + [(predictor, outcome)]
+    ):
+
+        loop = find_cycle(
+            [(p["Predictor"], p["Outcome"]) for p in st.session_state["structural_paths"]]
+            + [(predictor, outcome)]
+        )
+        st.error(
+            "❌ This path would create a feedback loop ("
+            + " → ".join(loop)
+            + "). PLS-SEM requires a recursive model."
         )
 
     else:
@@ -489,7 +516,7 @@ else:
 
     st.dataframe(
         paths_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -625,7 +652,7 @@ if "pls_structural_paths" in st.session_state:
 
     st.dataframe(
         saved_paths_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 

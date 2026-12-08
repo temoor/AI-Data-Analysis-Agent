@@ -78,7 +78,7 @@ with st.expander("👀 View Dataset Preview"):
 
     st.dataframe(
         df.head(10),
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -398,7 +398,7 @@ summary_constructs = (
 
 st.dataframe(
     summary_constructs,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -505,7 +505,7 @@ st.subheader(
 
 st.dataframe(
     reliability_results_df,
-    use_container_width=True,
+    width="stretch",
     hide_index=True
 )
 
@@ -836,7 +836,7 @@ if selected_items:
 
     st.dataframe(
         item_statistics,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 

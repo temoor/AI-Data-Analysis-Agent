@@ -669,9 +669,11 @@ st.markdown(
 )
 
 st.warning(
-    "🔐 Security note: Project files use a Python-based project "
-    "serialization format. Only open `.aida` project files from "
-    "trusted sources."
+    "🔐 Security note: Project files are saved as JSON and Parquet "
+    "tables, which cannot run code when opened. Projects saved by older "
+    "versions of this app used a Python format that can; they can only be "
+    "opened after confirming that you trust the file. Save them again to "
+    "convert them to the safe format."
 )
 
 st.info(
@@ -742,19 +744,31 @@ st.header("1️⃣9️⃣ Important Methodological Note")
 
 st.markdown(
     """
-    The PLS-SEM and Higher-Order PLS-SEM modules in this application
-    provide a **research-support PLS-SEM-style implementation**.
+    The PLS-SEM, Higher-Order PLS-SEM and Mediation modules share one
+    estimation engine that implements the **standard PLS-SEM algorithm**
+    (Wold; Lohmöller, 1989) as used by SmartPLS:
 
-    They use transparent computational procedures including:
+    - Standardised indicators; Mode A (reflective) and Mode B
+      (formative) outer weights; **path weighting scheme**;
+      stop criterion 10⁻⁷, max. 300 iterations
+    - Missing values: mean replacement (SmartPLS default) or
+      casewise deletion
+    - Standardised path coefficients, R², adjusted R², f²
+    - Bootstrapping that re-estimates the **complete model** on every
+      sample (paths, specific indirect effects, total effects,
+      outer loadings and weights)
+    - Higher-order constructs: **disjoint two-stage approach**
+      (Sarstedt et al., 2019)
+    - Q² from 10-fold cross-validation on construct scores
 
-    - Composite construct scores
-    - Regression-based structural relationships
-    - Bootstrap resampling
-    - Effect-size diagnostics
-    - Cross-validation-style predictive relevance
+    Point estimates should agree closely with SmartPLS for the same data,
+    model and settings. Bootstrap standard errors differ slightly between
+    programs because the random samples differ. Q² is a cross-validated
+    approximation and is **not identical to SmartPLS blindfolding**.
 
-    These implementations should **not be described as exact
-    reproductions of SmartPLS**.
+    **Reverse-worded items** must be recoded before analysis. Use the
+    *Reverse-Coded Items* section on the Home page; the app flags items
+    that correlate negatively with the rest of their construct.
 
     Researchers should report the actual analytical implementation
     used by this application and provide appropriate methodological
