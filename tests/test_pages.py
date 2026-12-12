@@ -80,6 +80,18 @@ def study_setup():
     }
 
 
+def flat_study_setup():
+    """All six item groups as single variables (no higher-order variable)."""
+    rows = [{"Item": item, "Variable": var, "Dimension": "", "Include": True}
+            for var, items in ITEMS.items() for item in items]
+    roles = pd.DataFrame([{"Variable": v, "Role": "Not assigned", "Measurement": "Reflective"} for v in ITEMS])
+    return {"expected_items": 19, "demographics": ["Gender", "Age"],
+            "item_map": pd.DataFrame(rows), "variables": roles}
+
+
+SINGLE_LEVEL_PAGES = ("14_Structural_Model", "15_PLS_SEM_Results")
+
+
 def session_for(page, df=DF):
     state = {
         "df": df.copy(),
@@ -87,7 +99,7 @@ def session_for(page, df=DF):
         "pls_structure": structure_sheet(),
         "excel_structure_detected": True,
         "dataset_file_name": "dummy_survey.xlsx",
-        "study_setup": study_setup(),
+        "study_setup": flat_study_setup() if any(t in page for t in SINGLE_LEVEL_PAGES) else study_setup(),
     }
     if df is DF:
         state.update(reverse_coded_items=["TR4"], reverse_scale=(1, 5))
@@ -286,6 +298,33 @@ class TestNewPages(unittest.TestCase):
         self.assertEqual(len(demo.exception), 0)
         options = demo.multiselect(key="demo_columns").options
         self.assertFalse(any(str(o).startswith(("A1Q", "B1Q")) for o in options))
+
+    def test_single_level_pages_redirect_for_higher_order_setup(self):
+        at = AppTest.from_file(os.path.join(ROOT, "pages/14_Structural_Model.py"), default_timeout=600)
+        at.session_state["df"] = DF.copy()
+        at.session_state["study_setup"] = study_setup()
+        at.session_state["pls_constructs"] = SIMPLE
+        at.run()
+        self.assertEqual(len(at.exception), 0)
+        self.assertTrue(any("Higher Order Structural Model" in str(i.value) for i in at.info))
+        self.assertEqual(len(at.selectbox), 0)
+
+    def test_non_response_bias_has_no_demographics(self):
+        at = open_page("pages/05_Non_Response_Bias.py")
+        self.assertFalse(any("Characteristic" in d.value.columns for d in at.dataframe))
+        self.assertTrue(any("Demographic Profile" in str(i.value) for i in at.info))
+
+    def test_terms_and_pls_overview(self):
+        from utils.terms import display_terms
+        state = session_for("pages/13_Measurement_Model.py")
+        frame = pd.DataFrame({"Construct": ["Tangibility", "Trust"], "Indicator": ["TAN1", "TR1"]})
+        shown = display_terms(frame, state)
+        self.assertEqual(list(shown.columns), ["Variable", "Dimension", "Item"])
+        self.assertEqual(list(shown["Variable"]), ["Service_Quality", "Trust"])
+        at = open_page("pages/12_PLS_SEM_Analysis.py")
+        overview = frame_with(at, "Dimension measurement")
+        self.assertIn("Tangibility", set(overview["Dimension"]))
+        self.assertNotIn("Gender", " ".join(map(str, frame_with(at, "Code")["Item"])))
 
     def test_demographic_profile(self):
         at = open_page("pages/02_Demographic_Profile.py")

@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.study import questionnaire_items, demographic_columns, get_study_model
 import pandas as pd
 
 # ==========================================
@@ -25,6 +26,26 @@ if "df" not in st.session_state:
     st.stop()
 
 df = st.session_state["df"].copy()
+
+# Column types from the Study Variable Setup: questionnaire items belong to a
+# variable (and dimension); demographics are kept separate.
+_study = get_study_model(st.session_state, df)
+_owner = {}
+for _var, _info in _study["variables"].items():
+    _dim_of = {i: d for d, its in _info["dimensions"].items() for i in its}
+    for _item in _info["items"]:
+        _owner[_item] = _var + (f" → {_dim_of[_item]}" if _item in _dim_of else "")
+_demographics = set(_study["demographics"])
+
+
+def column_type(column):
+    if column in _owner:
+        return f"Item of {_owner[column]}"
+    if column in _demographics:
+        return "Demographic"
+    return "Other"
+
+
 
 st.success("✅ Dataset loaded successfully.")
 
@@ -106,7 +127,8 @@ st.dataframe(
 st.subheader("❗ Missing Values")
 
 missing_table = pd.DataFrame({
-    "Variable / Item": df.columns,
+    "Column": df.columns,
+    "Column type": [column_type(c) for c in df.columns],
     "Missing Values": df.isnull().sum().values,
     "Missing Percentage (%)": (
         df.isnull().sum() / len(df) * 100
@@ -182,18 +204,19 @@ col1, col2 = st.columns(2)
 
 with col1:
     st.metric(
-        "Numeric Variables",
+        "Numeric Columns",
         len(numeric_columns)
     )
 
 with col2:
     st.metric(
-        "Non-Numeric Variables",
+        "Non-Numeric Columns",
         len(categorical_columns)
     )
 
 datatype_table = pd.DataFrame({
-    "Variable / Item": df.columns,
+    "Column": df.columns,
+    "Column type": [column_type(c) for c in df.columns],
     "Data Type": df.dtypes.astype(str).values
 })
 
@@ -257,7 +280,10 @@ if likert_scale != "Do not check Likert range":
             return False
         return True
 
-    default_columns = model_items or [c for c in numeric_columns if looks_like_item(c)]
+    setup_items = questionnaire_items(st.session_state, df)
+    default_columns = [c for c in setup_items if c in numeric_columns] or model_items or [
+        c for c in numeric_columns if looks_like_item(c) and c not in demographic_columns(st.session_state, df)
+    ]
 
     columns_to_check = st.multiselect(
         "Questionnaire items to check",
@@ -280,7 +306,8 @@ if likert_scale != "Do not check Likert range":
         if len(invalid_values) > 0:
 
             invalid_results.append({
-                "Variable / Item": column,
+                "Item": column,
+                "Belongs to": _owner.get(column, column_type(column)),
                 "Invalid Values": len(invalid_values),
                 "Observed Values": ", ".join(
                     map(
@@ -318,7 +345,7 @@ if likert_scale != "Do not check Likert range":
 # ==========================================
 # CONSTANT VARIABLES
 # ==========================================
-st.subheader("⚠️ Variables With No Variation")
+st.subheader("⚠️ Columns With No Variation")
 
 constant_variables = []
 
@@ -331,7 +358,7 @@ for column in numeric_columns:
 if len(constant_variables) == 0:
 
     st.success(
-        "✅ No numeric variables with zero variation were detected."
+        "✅ No numeric columns with zero variation were detected."
     )
 
 else:
@@ -349,7 +376,8 @@ else:
 st.subheader("📈 Item Completeness")
 
 completeness_table = pd.DataFrame({
-    "Variable / Item": df.columns,
+    "Column": df.columns,
+    "Column type": [column_type(c) for c in df.columns],
     "Valid Responses": df.notnull().sum().values,
     "Missing Responses": df.isnull().sum().values,
     "Completeness (%)": (

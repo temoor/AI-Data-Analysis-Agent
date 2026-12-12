@@ -4,6 +4,7 @@ import plotly.graph_objects as go
 from io import BytesIO
 
 from utils.study import (
+    questionnaire_items,
     get_study_model,
     describe_frame,
     dimension_scores,
@@ -86,7 +87,7 @@ def means_chart(table: pd.DataFrame, label: str):
 
 
 tab_items, tab_dims, tab_vars, tab_all = st.tabs(
-    ["📝 Item level", "🧩 Dimension level", "🏷️ Variable level", "📋 All columns"]
+    ["📝 Item level", "🧩 Dimension level", "🏷️ Variable level", "📋 Other columns"]
 )
 
 exports = {}
@@ -105,8 +106,8 @@ with tab_items:
         if not (item_table["Dimension"] != "").any():
             item_table = item_table.drop(columns="Dimension")
     else:
-        numeric_cols = df.select_dtypes(include="number").columns
-        item_table = finish(describe_frame(df[numeric_cols])).rename(columns={"Name": "Item"})
+        numeric_cols = questionnaire_items(st.session_state, df)
+        item_table = finish(describe_frame(numeric(df, numeric_cols))).rename(columns={"Name": "Item"})
     st.dataframe(item_table, width="stretch", hide_index=True)
     exports["Item level"] = item_table
 
@@ -162,9 +163,16 @@ with tab_vars:
 
 with tab_all:
     demographics = model["demographics"]
-    other = [c for c in df.columns if c not in demographics]
-    st.caption("All non-demographic columns. Demographics are summarised on the Demographic Profile page.")
-    st.dataframe(df[other].describe(include="all").T, width="stretch")
+    other = [c for c in df.columns if c not in demographics and c not in items]
+    st.caption(
+        "Columns that are neither questionnaire items of your variables nor "
+        "demographics (e.g. IDs, dates, unassigned questions). Demographics are "
+        "summarised on the Demographic Profile page."
+    )
+    if other:
+        st.dataframe(df[other].describe(include="all").T, width="stretch")
+    else:
+        st.success("✅ Every column is either a study item or a demographic.")
 
 if exports:
     output = BytesIO()

@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import show_table, glossary, stop_if_higher_order
 import pandas as pd
 from io import BytesIO
 
@@ -30,6 +31,8 @@ st.set_page_config(
 )
 
 st.title("📈 PLS-SEM Results")
+glossary()
+stop_if_higher_order("PLS-SEM results")
 
 st.write(
     "Estimate the structural model with the PLS-SEM algorithm "
@@ -128,9 +131,9 @@ col1, col2, col3, col4 = st.columns(4)
 with col1:
     st.metric("Respondents", df.shape[0])
 with col2:
-    st.metric("Variables", df.shape[1])
+    st.metric("Data columns", df.shape[1])
 with col3:
-    st.metric("Constructs in Model", len(blocks))
+    st.metric("Variables in model", len(blocks))
 with col4:
     st.metric("Structural Paths", len(pairs))
 
@@ -138,7 +141,7 @@ st.divider()
 st.subheader("🏗️ Structural Model")
 
 paths_df = pd.DataFrame(structural_paths)
-st.dataframe(paths_df, width="stretch", hide_index=True)
+show_table(paths_df, width="stretch", hide_index=True)
 
 if st.session_state.get("reverse_coded_items"):
     st.info(
@@ -211,7 +214,7 @@ construct_scores = result.scores
 
 score_preview = construct_scores.describe().T[["count", "mean", "std", "min", "max"]]
 score_preview.columns = ["Valid Responses", "Mean", "Standard Deviation", "Minimum", "Maximum"]
-st.dataframe(score_preview.round(3), width="stretch")
+show_table(score_preview.round(3), width="stretch")
 
 with st.expander("Outer loadings and outer weights"):
     loading_table = result.loading_table()
@@ -226,7 +229,7 @@ with st.expander("Outer loadings and outer weights"):
             + ". These items are probably reverse-worded. Recode them "
             "on the Home page before interpreting the results."
         )
-    st.dataframe(round_frame(loading_table, 3), width="stretch", hide_index=True)
+    show_table(round_frame(loading_table, 3), width="stretch", hide_index=True)
 
 # ============================================================
 # PATH COEFFICIENTS AND R²
@@ -242,7 +245,7 @@ path_results_df.insert(
 )
 path_results_df["R² of Outcome"] = path_results_df["Outcome"].map(result.r2)
 
-st.dataframe(round_frame(path_results_df), width="stretch", hide_index=True)
+show_table(round_frame(path_results_df), width="stretch", hide_index=True)
 st.caption(
     "Path coefficients are standardised. Their significance is "
     "assessed with bootstrapping below."
@@ -262,7 +265,7 @@ r2_df = pd.DataFrame(
 )
 if not r2_df.empty:
     r2_df["Interpretation"] = r2_df["R²"].apply(r2_label)
-    st.dataframe(round_frame(r2_df), width="stretch", hide_index=True)
+    show_table(round_frame(r2_df), width="stretch", hide_index=True)
     st.caption("Thresholds: 0.25 weak, 0.50 moderate, 0.75 substantial (Hair et al., 2022).")
 
 # ============================================================
@@ -293,7 +296,7 @@ for outcome in result.r2:
 f2_df = pd.DataFrame(f2_rows)
 if not f2_df.empty:
     f2_df["Interpretation"] = f2_df["f²"].apply(f2_label)
-    st.dataframe(round_frame(f2_df), width="stretch", hide_index=True)
+    show_table(round_frame(f2_df), width="stretch", hide_index=True)
     st.caption("Thresholds: 0.02 small, 0.15 medium, 0.35 large (Cohen, 1988).")
 
 # ============================================================
@@ -378,21 +381,21 @@ if stored is not None:
         f"{stored['n_boot']:,} bootstrap samples, "
         f"{stored['confidence_level']} percentile confidence intervals, two-tailed test."
     )
-    st.dataframe(round_frame(bootstrap_results_df), width="stretch", hide_index=True)
+    show_table(round_frame(bootstrap_results_df), width="stretch", hide_index=True)
 
     if not stored["indirect"].empty:
         st.subheader("🔀 Specific Indirect Effects")
-        st.dataframe(round_frame(stored["indirect"]), width="stretch", hide_index=True)
+        show_table(round_frame(stored["indirect"]), width="stretch", hide_index=True)
 
     if not stored["total"].empty:
         with st.expander("Total effects"):
-            st.dataframe(round_frame(stored["total"]), width="stretch", hide_index=True)
+            show_table(round_frame(stored["total"]), width="stretch", hide_index=True)
 
     with st.expander("Outer loadings and outer weights — bootstrap significance"):
         st.markdown("**Outer loadings**")
-        st.dataframe(round_frame(stored["loadings"]), width="stretch", hide_index=True)
+        show_table(round_frame(stored["loadings"]), width="stretch", hide_index=True)
         st.markdown("**Outer weights**")
-        st.dataframe(round_frame(stored["weights"]), width="stretch", hide_index=True)
+        show_table(round_frame(stored["weights"]), width="stretch", hide_index=True)
 
 # ============================================================
 # Q² PREDICTIVE RELEVANCE
@@ -422,7 +425,7 @@ for outcome in result.r2:
 
 q2_df = pd.DataFrame(q2_rows)
 if not q2_df.empty:
-    st.dataframe(round_frame(q2_df), width="stretch", hide_index=True)
+    show_table(round_frame(q2_df), width="stretch", hide_index=True)
 
 # ============================================================
 # HYPOTHESIS SUMMARY
@@ -437,7 +440,7 @@ if bootstrap_results_df is not None:
         bootstrap_results_df.columns[-3], bootstrap_results_df.columns[-2],
         "Decision",
     ]
-    st.dataframe(
+    show_table(
         round_frame(bootstrap_results_df[summary_columns]),
         width="stretch",
         hide_index=True,

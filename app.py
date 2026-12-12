@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import glossary
 import pandas as pd
 import hashlib
 from io import BytesIO
@@ -25,6 +26,7 @@ from utils.study import (
     item_code,
     split_code,
     drop_single_dimensions,
+    push_setup_to_pls_model,
 )
 
 
@@ -99,7 +101,7 @@ def reverse_coding_section():
     if suggestions:
         st.warning(
             "⚠️ These items correlate negatively with the other items of "
-            "their construct and are probably reverse-worded: "
+            "their variable or dimension and are probably reverse-worded: "
             + ", ".join(suggestions)
         )
 
@@ -147,74 +149,6 @@ def reverse_coding_section():
 # ==========================================
 # STUDY VARIABLE SETUP
 # ==========================================
-def refresh_saved_hoc_structural_model(hoc_models):
-    """Keep saved higher-order paths but update their measurement part."""
-    saved = st.session_state.get("pls_higher_order_structural_model")
-    if isinstance(saved, dict) and hoc_models:
-        saved = dict(saved)
-        saved["higher_order_models"] = hoc_models
-        st.session_state["pls_higher_order_structural_model"] = saved
-
-
-def push_setup_to_pls_model(variables, add_paths, keep_paths=False):
-    """Write the study setup into the PLS-SEM model keys used by the analysis pages."""
-    constructs, hoc_models, structure_rows = {}, {}, []
-    for name, info in variables.items():
-        if info["dimensions"]:
-            dims = {}
-            for dim, items in info["dimensions"].items():
-                dim_type = info.get("dimension_types", {}).get(dim, "Reflective")
-                dims[dim] = {"items": list(items), "type": dim_type}
-                constructs[dim] = {"type": dim_type, "items": list(items)}
-                for item in items:
-                    structure_rows.append([name, dim, dim_type, item])
-            hoc_models[name] = {"name": name, "type": info["type"], "dimensions": dims}
-        else:
-            constructs[name] = {"type": info["type"], "items": list(info["items"])}
-
-    st.session_state["pls_constructs"] = constructs
-    if hoc_models:
-        st.session_state["pls_higher_order_models"] = hoc_models
-        st.session_state["pls_higher_order_model"] = next(iter(hoc_models.values()))
-        st.session_state["pls_structure"] = pd.DataFrame(
-            structure_rows,
-            columns=["Higher_Order_Construct", "Dimension", "Measurement_Type", "Indicator"],
-        )
-    else:
-        for key in ("pls_higher_order_models", "pls_higher_order_model"):
-            st.session_state.pop(key, None)
-
-    for key in ("pls_bootstrap_results", "higher_order_bootstrap_results", "mediation_results"):
-        st.session_state.pop(key, None)
-    if keep_paths:
-        refresh_saved_hoc_structural_model(hoc_models)
-        return []
-    for key in ("structural_paths", "hypothesis_counter"):
-        st.session_state.pop(key, None)
-
-    if not add_paths:
-        return []
-    pairs = draft_paths_from_roles(variables)
-    if hoc_models:
-        paths = [
-            {"hypothesis": f"H{i}", "predictor": a, "outcome": b}
-            for i, (a, b) in enumerate(pairs, start=1)
-        ]
-        st.session_state["pls_higher_order_structural_paths"] = paths
-        st.session_state["pls_higher_order_structural_model"] = {
-            "higher_order_models": hoc_models,
-            "paths": paths,
-            "constructs": list(variables),
-            "confirmed": True,
-        }
-    else:
-        st.session_state["pls_structural_paths"] = [
-            {"Hypothesis": f"H{i}", "Predictor": a, "Outcome": b}
-            for i, (a, b) in enumerate(pairs, start=1)
-        ]
-    return pairs
-
-
 def current_item_map(base: pd.DataFrame, editor_key: str) -> pd.DataFrame:
     """The item table including cell edits the user has typed but not saved."""
     current = base.copy()
@@ -234,6 +168,7 @@ def study_setup_section():
     saved = st.session_state.get("study_setup") or {}
 
     st.header("🧭 Study Variable Setup")
+    glossary()
     st.write(
         "Tell the app how your questionnaire is organised: which columns "
         "are **demographics**, which questions belong to which **variable** "
@@ -528,8 +463,8 @@ def study_setup_section():
         st.dataframe(shown, width="stretch", hide_index=True)
 
     sync = st.checkbox(
-        "Also use this setup as the PLS-SEM measurement model (constructs, dimensions, "
-        "higher-order constructs and reflective/formative settings)",
+        "Also use this setup as the PLS-SEM measurement model (variables, dimensions, "
+        "higher-order variables and reflective/formative settings)",
         value=True,
         key="setup_sync_pls",
         help="The Reliability, Measurement Model, Higher-Order and Results pages then use "
@@ -548,16 +483,16 @@ def study_setup_section():
             }
             st.session_state["_setup_base"] = item_map.reset_index(drop=True)
             if sync:
-                push_setup_to_pls_model(variables, add_paths=False, keep_paths=True)
+                push_setup_to_pls_model(st.session_state, variables, add_paths=False, keep_paths=True)
             st.success(
                 "✅ Study setup saved. All analysis pages now use it"
                 + (", including the PLS-SEM measurement model." if sync else ".")
             )
 
     if st.session_state.get("study_setup"):
-        with st.expander("⚙️ Use this setup as the PLS-SEM model (optional)"):
+        with st.expander("⚙️ Draft structural paths from the variable roles (optional)"):
             st.write(
-                "Creates the constructs (and higher-order constructs for "
+                "Creates the variables (and higher-order variables for "
                 "variables with dimensions) on the PLS-SEM pages from this "
                 "setup. Optionally drafts structural paths from the roles: "
                 "IV → Mediator, Mediator → DV, IV → DV and Control → DV. "
@@ -581,7 +516,7 @@ def study_setup_section():
                 if add_paths and find_cycle(draft):
                     st.error("❌ The drafted paths contain a feedback loop.")
                 else:
-                    pairs = push_setup_to_pls_model(variables, add_paths)
+                    pairs = push_setup_to_pls_model(st.session_state, variables, add_paths)
                     st.success(
                         f"✅ Created {len(variables)} variable(s)"
                         + (f" and {len(pairs)} path(s)." if add_paths else ".")

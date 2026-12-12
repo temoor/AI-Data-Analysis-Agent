@@ -1,4 +1,6 @@
 import streamlit as st
+from utils.terms import show_table, glossary
+from utils.study import get_study_model
 import pandas as pd
 import numpy as np
 
@@ -17,6 +19,7 @@ st.set_page_config(
 # TITLE
 # =========================================================
 st.title("📋 Reliability Analysis")
+glossary()
 
 st.write(
     "Calculate Cronbach's Alpha to assess the internal "
@@ -56,7 +59,7 @@ with col1:
 
 with col2:
     st.metric(
-        "Variables",
+        "Data columns",
         df.shape[1]
     )
 
@@ -66,7 +69,7 @@ with col3:
     )
 
     st.metric(
-        "Numeric Variables",
+        "Numeric columns",
         numeric_count
     )
 
@@ -76,7 +79,7 @@ with col3:
 # =========================================================
 with st.expander("👀 View Dataset Preview"):
 
-    st.dataframe(
+    show_table(
         df.head(10),
         width="stretch"
     )
@@ -238,11 +241,26 @@ def _append_reliability_group(
 
 reliability_groups = []
 
+# OPTION 0: Study Variable Setup on the Home page (single source of truth)
+_study = get_study_model(st.session_state, df)
+if _study["source"] == "setup":
+    for _variable, _info in _study["variables"].items():
+        if _info["dimensions"]:
+            for _dim, _items in _info["dimensions"].items():
+                _append_reliability_group(
+                    reliability_groups, "Higher-Order", _variable, _dim,
+                    _info.get("dimension_types", {}).get(_dim, "Reflective"), _items
+                )
+        else:
+            _append_reliability_group(
+                reliability_groups, "Single", _variable, "—", _info["type"], _info["items"]
+            )
+
 # OPTION 1: Excel workbook structure
 excel_structure = _normalise_structure_columns(
     st.session_state.get("pls_structure")
 )
-if excel_structure is not None:
+if excel_structure is not None and not reliability_groups:
     for _, row in excel_structure.iterrows():
         hoc = _clean_label(row["Higher_Order_Construct"])
         dimension = _clean_label(row["Dimension"])
@@ -309,11 +327,15 @@ if not reliability_groups:
                         dimension_info.get("items", [])
                     )
 
-# OPTION 3: Simple construct-to-indicator model
-if not reliability_groups:
+# OPTION 3: Simple construct-to-indicator model (variables that are not
+# dimensions of a higher-order variable are added as well)
+if _study["source"] != "setup":
+    _used_dimensions = {row["Dimension"] for row in reliability_groups}
     simple_constructs = st.session_state.get("pls_constructs", {})
     if isinstance(simple_constructs, dict):
         for construct_name, information in simple_constructs.items():
+            if construct_name in _used_dimensions:
+                continue
             if isinstance(information, dict):
                 items = information.get("items", [])
                 measurement_type = information.get("type", "Reflective")
@@ -324,8 +346,8 @@ if not reliability_groups:
                 continue
 
             _append_reliability_group(
-                reliability_groups, "Simple",
-                construct_name, construct_name,
+                reliability_groups, "Single",
+                construct_name, "—",
                 measurement_type, items
             )
 
@@ -336,10 +358,8 @@ if not reliability_groups:
 if not reliability_groups:
     st.error("❌ No valid questionnaire structure was found.")
     st.info(
-        "Your dataset is loaded, but the application has not yet found "
-        "a saved measurement model. Define and save either your simple "
-        "construct model or your Higher-Order Construct model first. "
-        "An Excel structure sheet is optional."
+        "Your dataset is loaded, but no variables are defined yet. "
+        "Complete and save the **Study Variable Setup** on the Home page."
     )
     st.stop()
 
@@ -363,7 +383,7 @@ reliability_structure = (
 # =========================================================
 # SUMMARY OF DETECTED STRUCTURE
 # =========================================================
-st.subheader("🧩 Detected Questionnaire Structure")
+st.subheader("🧩 Variables, dimensions and items (from the Study Variable Setup)")
 
 summary_constructs = (
     reliability_structure[
@@ -396,7 +416,7 @@ summary_constructs = (
     .reset_index(drop=True)
 )
 
-st.dataframe(
+show_table(
     summary_constructs,
     width="stretch",
     hide_index=True
@@ -503,7 +523,7 @@ st.subheader(
 )
 
 
-st.dataframe(
+show_table(
     reliability_results_df,
     width="stretch",
     hide_index=True
@@ -620,8 +640,8 @@ dimension_labels = []
 for _, row in dimension_options.iterrows():
 
     label = (
-        f"{row['Construct']} → "
-        f"{row['Dimension']}"
+        f"{row['Construct']} → {row['Dimension']}"
+        if row["Dimension"] != "—" else str(row["Construct"])
     )
 
     dimension_labels.append(label)
@@ -630,7 +650,7 @@ for _, row in dimension_options.iterrows():
 if dimension_labels:
 
     selected_label = st.selectbox(
-        "Select a dimension:",
+        "Select a variable or dimension:",
         dimension_labels
     )
 
@@ -686,7 +706,7 @@ if dimension_labels:
     ]
 
     st.write(
-        f"**Construct:** {selected_construct}"
+        f"**Variable:** {selected_construct}"
     )
 
     st.write(
@@ -834,7 +854,7 @@ if selected_items:
 
     })
 
-    st.dataframe(
+    show_table(
         item_statistics,
         width="stretch",
         hide_index=True

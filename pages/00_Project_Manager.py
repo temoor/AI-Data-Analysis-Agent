@@ -242,7 +242,7 @@ if "df" in st.session_state:
 
     with col2:
         st.metric(
-            "Variables",
+            "Data columns",
             df.shape[1]
         )
 

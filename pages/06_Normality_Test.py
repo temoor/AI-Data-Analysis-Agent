@@ -66,6 +66,7 @@ else:
     skew_limit, kurt_limit = 3.0, 10.0
 
 table = normality_table(data)
+table = table.rename(columns={"Name": {"Items": "Item", "Dimensions": "Dimension", "Variables": "Variable"}[level]})
 
 
 def judge(row):

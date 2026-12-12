@@ -1,358 +1,178 @@
 import streamlit as st
 import pandas as pd
 
+from utils.study import get_study_model, push_setup_to_pls_model, role_short, item_code
+from utils.terms import glossary
+
 # ============================================================
 # PAGE CONFIG
 # ============================================================
 
-st.set_page_config(
-    page_title="PLS-SEM Analysis",
-    page_icon="📊",
-    layout="wide"
-)
+st.set_page_config(page_title="PLS-SEM Analysis", page_icon="📊", layout="wide")
 
-st.title("📊 PLS-SEM Analysis")
+st.title("📊 PLS-SEM Analysis — Model Overview")
+glossary()
 st.write(
-    "Set up and examine the measurement model for your questionnaire."
+    "The PLS-SEM pages use exactly the variables, dimensions and items you "
+    "defined in the **Study Variable Setup** on the Home page. Demographic "
+    "columns are never part of the measurement model."
 )
-
-# ============================================================
-# CHECK DATASET
-# ============================================================
 
 if "df" not in st.session_state:
+    st.warning("⚠️ Please upload your questionnaire dataset on the Home page first.")
+    st.stop()
+
+df = st.session_state["df"]
+model = get_study_model(st.session_state, df)
+variables = model["variables"]
+
+if not variables:
     st.warning(
-        "⚠️ Please upload your questionnaire dataset on the Home page first."
+        "⚠️ No variables are defined yet. Go to the **Home page → Study Variable "
+        "Setup**, assign the items to variables (and dimensions) and click "
+        "**Save Study Setup**."
     )
     st.stop()
 
-df = st.session_state["df"].copy()
-
-st.success("✅ Dataset loaded from Home page.")
-
-# ============================================================
-# DATASET INFORMATION
-# ============================================================
-
-st.subheader("📋 Dataset Information")
-
-col1, col2, col3 = st.columns(3)
-
-with col1:
-    st.metric("Respondents", df.shape[0])
-
-with col2:
-    st.metric("Variables", df.shape[1])
-
-with col3:
-    st.metric(
-        "Numeric Variables",
-        len(df.select_dtypes(include="number").columns)
+if model["source"] != "setup":
+    st.info(
+        "ℹ️ This model comes from an older saved PLS-SEM model or Excel structure "
+        "sheet. Save the **Study Variable Setup** on the Home page to manage "
+        "variables, dimensions and items in one place."
     )
 
 # ============================================================
-# AVAILABLE ITEMS
+# 1. VARIABLES AND DIMENSIONS
 # ============================================================
 
-numeric_columns = (
-    df.select_dtypes(include="number")
-    .columns
-    .tolist()
-)
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Variables", len(variables))
+c2.metric("Higher-order variables", sum(1 for v in variables.values() if v["dimensions"]))
+c3.metric("Dimensions", sum(len(v["dimensions"]) for v in variables.values()))
+c4.metric("Items", sum(len(v["items"]) for v in variables.values()))
 
-if not numeric_columns:
-    st.error(
-        "❌ No numeric questionnaire items were detected."
-    )
-    st.stop()
-
-st.subheader("📝 Available Questionnaire Items")
-
-st.write(
-    "Numeric variables available for measurement-model analysis:"
-)
-
-st.dataframe(
-    pd.DataFrame(
-        {"Questionnaire Item": numeric_columns}
-    ),
-    width="stretch",
-    hide_index=True
-)
-
-# ============================================================
-# CONSTRUCT SETUP
-# ============================================================
-
-st.divider()
-
-st.subheader("🏗️ Construct Setup")
-
-st.write(
-    "Define the constructs and select the questionnaire items "
-    "belonging to each construct."
-)
-
-# Number of constructs
-
-number_of_constructs = st.number_input(
-    "Number of Constructs",
-    min_value=1,
-    max_value=30,
-    value=3,
-    step=1
-)
-
-constructs = {}
-
-for i in range(int(number_of_constructs)):
-
-    st.markdown(
-        f"### Construct {i + 1}"
-    )
-
-    col1, col2 = st.columns([1, 2])
-
-    with col1:
-
-        construct_name = st.text_input(
-            "Construct Name",
-            value=f"Construct {i + 1}",
-            key=f"construct_name_{i}"
-        )
-
-    with col2:
-
-        selected_items = st.multiselect(
-            "Select Questionnaire Items",
-            numeric_columns,
-            key=f"construct_items_{i}"
-        )
-
-    measurement_type = st.selectbox(
-        "Measurement Type",
-        [
-            "Reflective",
-            "Formative"
-        ],
-        key=f"measurement_type_{i}"
-    )
-
-    constructs[construct_name] = {
-        "items": selected_items,
-        "type": measurement_type
-    }
-
-# ============================================================
-# SAVE MODEL
-# ============================================================
-
-st.divider()
-
-if st.button(
-    "💾 Save Measurement Model",
-    type="primary"
-):
-
-    valid_constructs = {}
-
-    for name, information in constructs.items():
-
-        if information["items"]:
-
-            valid_constructs[name] = information
-
-    if not valid_constructs:
-
-        st.error(
-            "❌ Please select at least one item for a construct."
-        )
-
-    else:
-
-        st.session_state[
-            "pls_constructs"
-        ] = valid_constructs
-
-        st.success(
-            "✅ Measurement model setup saved."
-        )
-
-
-# ============================================================
-# SHOW SAVED MODEL
-# ============================================================
-
-if "pls_constructs" in st.session_state:
-
-    st.divider()
-
-    st.subheader(
-        "📊 Current Measurement Model"
-    )
-
-    saved_constructs = (
-        st.session_state["pls_constructs"]
-    )
-
-    model_rows = []
-
-    for name, information in saved_constructs.items():
-
-        model_rows.append(
+st.subheader("1️⃣ Variables, dimensions and items")
+rows = []
+for name, info in variables.items():
+    groups = info["dimensions"] or {"—": info["items"]}
+    for dim, items in groups.items():
+        rows.append(
             {
-                "Construct": name,
-                "Measurement Type": information["type"],
-                "Number of Indicators": len(
-                    information["items"]
-                ),
-                "Indicators": ", ".join(
-                    information["items"]
-                )
+                "Variable": name,
+                "Role": role_short(info.get("role", "")),
+                "Structure": "Higher-order" if info["dimensions"] else "Single",
+                "Variable measurement": info["type"],
+                "Dimension": dim,
+                "Dimension measurement": info.get("dimension_types", {}).get(dim, "—") if info["dimensions"] else "—",
+                "Items": len(items),
+                "Item codes": ", ".join(item_code(i) for i in items),
             }
         )
+overview = pd.DataFrame(rows)
+shown = overview.copy()
+shown.loc[shown["Variable"].duplicated(), ["Variable", "Role", "Structure", "Variable measurement"]] = ""
+st.dataframe(shown, width="stretch", hide_index=True)
 
-    model_df = pd.DataFrame(
-        model_rows
+if demographics := model["demographics"]:
+    st.caption("Demographic columns (excluded from the model): " + ", ".join(map(str, demographics)))
+
+# ============================================================
+# 2. HOW THE MODEL IS ESTIMATED
+# ============================================================
+
+st.subheader("2️⃣ How the PLS-SEM pages estimate this model")
+singles = [n for n, v in variables.items() if not v["dimensions"]]
+hocs = [n for n, v in variables.items() if v["dimensions"]]
+lines = []
+if singles:
+    lines.append(
+        "**Single variables** (" + ", ".join(singles) + ") are measured directly by their items "
+        "on the *Measurement Model*, *Structural Model* and *PLS-SEM Results* pages."
     )
-
-    st.dataframe(
-        model_df,
-        width="stretch",
-        hide_index=True
+if hocs:
+    lines.append(
+        "**Higher-order variables** (" + ", ".join(hocs) + ") use the disjoint two-stage approach: "
+        "stage 1 evaluates each **dimension** with its items (*Measurement Model* and *Higher-Order "
+        "Measurement Model* pages); stage 2 uses the dimension scores as the items of the "
+        "higher-order variable (*Higher-Order Structural Model* and *Higher-Order PLS-SEM Results*)."
     )
+for line in lines:
+    st.markdown("- " + line)
 
 # ============================================================
-# DESCRIPTIVE INDICATOR INFORMATION
+# 3. SYNC CHECK
 # ============================================================
 
-if "pls_constructs" in st.session_state:
+expected = {}
+for name, info in variables.items():
+    if info["dimensions"]:
+        for dim, items in info["dimensions"].items():
+            expected[dim] = (sorted(items), info.get("dimension_types", {}).get(dim, "Reflective"))
+    else:
+        expected[name] = (sorted(info["items"]), info["type"])
+saved = {
+    name: (sorted(info.get("items", [])), info.get("type", "Reflective"))
+    for name, info in (st.session_state.get("pls_constructs") or {}).items()
+    if isinstance(info, dict)
+}
 
-    st.divider()
-
-    st.subheader(
-        "📈 Indicator Information"
+st.subheader("3️⃣ Measurement blocks used by the PLS-SEM pages")
+if model["source"] == "setup" and saved != expected:
+    st.warning(
+        "⚠️ The PLS-SEM measurement model differs from your Study Variable Setup "
+        "(for example after editing the setup without updating the model)."
     )
+    if st.button("🔄 Update the PLS-SEM model from the Study Variable Setup", type="primary",
+                 key="sync_pls_from_setup"):
+        push_setup_to_pls_model(st.session_state, variables, keep_paths=True)
+        st.success("✅ The PLS-SEM model now matches the Study Variable Setup.")
+        st.rerun()
+elif model["source"] == "setup":
+    st.success("✅ The PLS-SEM measurement model matches the Study Variable Setup.")
 
-    selected_all_items = []
-
-    for information in (
-        st.session_state[
-            "pls_constructs"
-        ].values()
-    ):
-
-        selected_all_items.extend(
-            information["items"]
-        )
-
-    selected_all_items = list(
-        dict.fromkeys(
-            selected_all_items
-        )
+block_rows = []
+for name, (items, mode) in expected.items():
+    parent = next((v for v, info in variables.items() if name in info["dimensions"]), None)
+    block_rows.append(
+        {
+            "Block": name,
+            "Level": f"Dimension of {parent}" if parent else "Variable",
+            "Measurement": mode,
+            "Items": len(items),
+            "Status": "✅ 3 or more items" if len(items) >= 3 else (
+                "⚠️ 2 items – check the specification" if len(items) == 2 else "⚠️ single item"),
+        }
     )
+st.dataframe(pd.DataFrame(block_rows), width="stretch", hide_index=True)
 
-    if selected_all_items:
+# ============================================================
+# 4. ITEM INFORMATION
+# ============================================================
 
-        indicator_rows = []
-
-        for item in selected_all_items:
-
-            series = pd.to_numeric(
-                df[item],
-                errors="coerce"
-            )
-
-            indicator_rows.append(
-                {
-                    "Indicator": item,
-                    "Valid Responses": int(
-                        series.notna().sum()
-                    ),
-                    "Missing": int(
-                        series.isna().sum()
-                    ),
-                    "Mean": round(
-                        series.mean(),
-                        3
-                    ),
-                    "Standard Deviation": round(
-                        series.std(),
-                        3
-                    ),
-                    "Minimum": series.min(),
-                    "Maximum": series.max()
-                }
-            )
-
-        indicator_df = pd.DataFrame(
-            indicator_rows
+st.subheader("4️⃣ Item information")
+item_rows = []
+for name, info in variables.items():
+    dim_of = {i: d for d, its in info["dimensions"].items() for i in its}
+    for item in info["items"]:
+        series = pd.to_numeric(df[item], errors="coerce")
+        item_rows.append(
+            {
+                "Code": item_code(item),
+                "Variable": name,
+                "Dimension": dim_of.get(item, "—"),
+                "Valid": int(series.notna().sum()),
+                "Missing": int(series.isna().sum()),
+                "Mean": round(series.mean(), 3),
+                "SD": round(series.std(), 3),
+                "Min": series.min(),
+                "Max": series.max(),
+                "Item": item,
+            }
         )
-
-        st.dataframe(
-            indicator_df,
-            width="stretch",
-            hide_index=True
-        )
-
-# ============================================================
-# MEASUREMENT MODEL STATUS
-# ============================================================
-
-if "pls_constructs" in st.session_state:
-
-    st.divider()
-
-    st.subheader(
-        "🔎 Measurement Model Status"
-    )
-
-    for name, information in (
-        st.session_state[
-            "pls_constructs"
-        ].items()
-    ):
-
-        number_items = len(
-            information["items"]
-        )
-
-        if number_items >= 3:
-
-            st.success(
-                f"✅ {name}: "
-                f"{number_items} indicators selected."
-            )
-
-        elif number_items == 2:
-
-            st.warning(
-                f"⚠️ {name}: only 2 indicators selected. "
-                "Review the construct specification."
-            )
-
-        elif number_items == 1:
-
-            st.warning(
-                f"⚠️ {name}: only 1 indicator selected. "
-                "Review the construct specification."
-            )
-
-        else:
-
-            st.error(
-                f"❌ {name}: no indicators selected."
-            )
-
-# ============================================================
-# NOTE
-# ============================================================
-
-st.divider()
+st.dataframe(pd.DataFrame(item_rows), width="stretch", hide_index=True)
 
 st.info(
-    "ℹ️ This is the measurement-model setup stage. "
-    "The researcher specifies the constructs, indicators, "
-    "and measurement type before reliability and validity "
-    "statistics are calculated."
+    "ℹ️ To add, remove or rename variables, dimensions or items, or to change "
+    "reflective/formative settings, edit the **Study Variable Setup** on the Home page "
+    "and click **Save Study Setup**."
 )

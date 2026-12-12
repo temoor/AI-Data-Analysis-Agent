@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.study import questionnaire_items
 import pandas as pd
 import plotly.express as px
 
@@ -74,17 +75,8 @@ numeric_columns = df.select_dtypes(
     include="number"
 ).columns.tolist()
 
-questionnaire_columns = [
-    col for col in numeric_columns
-    if not any(
-        word in str(col).lower()
-        for word in [
-            "id",
-            "respondent",
-            "participant"
-        ]
-    )
-]
+# Questionnaire items only: demographic and ID columns are excluded.
+questionnaire_columns = questionnaire_items(st.session_state, df)
 
 # ==========================================
 # SUMMARY STATISTICS

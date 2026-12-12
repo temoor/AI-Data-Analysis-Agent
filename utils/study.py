@@ -368,6 +368,23 @@ def all_items(variables: dict) -> list:
     return list(dict.fromkeys(i for info in variables.values() for i in info["items"]))
 
 
+def questionnaire_items(session_state, df: pd.DataFrame) -> list:
+    """
+    Questionnaire item columns, never demographics: the items of the Study
+    Variable Setup, otherwise numeric Likert-type columns that are not
+    demographic or ID columns.
+    """
+    model = get_study_model(session_state, df)
+    if model["source"] == "setup":
+        return all_items(model["variables"])
+    demographics = set(model["demographics"])
+    return [c for c in guess_items(df, list(demographics)) if c not in demographics]
+
+
+def demographic_columns(session_state, df: pd.DataFrame) -> list:
+    return list(get_study_model(session_state, df)["demographics"])
+
+
 def role_short(role: str) -> str:
     return {
         "Independent Variable (IV)": "IV",
@@ -455,3 +472,75 @@ def mean_level(value, low: float, high: float) -> str:
     if value < low + 2 * width:
         return "Moderate"
     return "High"
+
+
+# ============================================================
+# SETUP → PLS-SEM MODEL
+# ============================================================
+
+def refresh_saved_hoc_structural_model(state, hoc_models):
+    """Keep saved higher-order paths but update their measurement part."""
+    saved = state.get("pls_higher_order_structural_model")
+    if isinstance(saved, dict) and hoc_models:
+        saved = dict(saved)
+        saved["higher_order_models"] = hoc_models
+        state["pls_higher_order_structural_model"] = saved
+
+
+def push_setup_to_pls_model(state, variables, add_paths=False, keep_paths=False):
+    """Write the study setup into the PLS-SEM model keys used by the analysis pages."""
+    constructs, hoc_models, structure_rows = {}, {}, []
+    for name, info in variables.items():
+        if info["dimensions"]:
+            dims = {}
+            for dim, items in info["dimensions"].items():
+                dim_type = info.get("dimension_types", {}).get(dim, "Reflective")
+                dims[dim] = {"items": list(items), "type": dim_type}
+                constructs[dim] = {"type": dim_type, "items": list(items)}
+                for item in items:
+                    structure_rows.append([name, dim, dim_type, item])
+            hoc_models[name] = {"name": name, "type": info["type"], "dimensions": dims}
+        else:
+            constructs[name] = {"type": info["type"], "items": list(info["items"])}
+
+    state["pls_constructs"] = constructs
+    if hoc_models:
+        state["pls_higher_order_models"] = hoc_models
+        state["pls_higher_order_model"] = next(iter(hoc_models.values()))
+        state["pls_structure"] = pd.DataFrame(
+            structure_rows,
+            columns=["Higher_Order_Construct", "Dimension", "Measurement_Type", "Indicator"],
+        )
+    else:
+        for key in ("pls_higher_order_models", "pls_higher_order_model"):
+            state.pop(key, None)
+
+    for key in ("pls_bootstrap_results", "higher_order_bootstrap_results", "mediation_results"):
+        state.pop(key, None)
+    if keep_paths:
+        refresh_saved_hoc_structural_model(state, hoc_models)
+        return []
+    for key in ("structural_paths", "hypothesis_counter"):
+        state.pop(key, None)
+
+    if not add_paths:
+        return []
+    pairs = draft_paths_from_roles(variables)
+    if hoc_models:
+        paths = [
+            {"hypothesis": f"H{i}", "predictor": a, "outcome": b}
+            for i, (a, b) in enumerate(pairs, start=1)
+        ]
+        state["pls_higher_order_structural_paths"] = paths
+        state["pls_higher_order_structural_model"] = {
+            "higher_order_models": hoc_models,
+            "paths": paths,
+            "constructs": list(variables),
+            "confirmed": True,
+        }
+    else:
+        state["pls_structural_paths"] = [
+            {"Hypothesis": f"H{i}", "Predictor": a, "Outcome": b}
+            for i, (a, b) in enumerate(pairs, start=1)
+        ]
+    return pairs

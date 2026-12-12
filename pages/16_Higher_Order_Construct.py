@@ -1,4 +1,6 @@
 import streamlit as st
+from utils.terms import show_table, glossary
+from utils.study import get_study_model, questionnaire_items
 import pandas as pd
 import plotly.graph_objects as go
 import re
@@ -15,6 +17,7 @@ st.set_page_config(
 )
 
 st.title("🏗️ Higher-Order Construct")
+glossary()
 
 st.write(
     "Define and confirm a hierarchical PLS-SEM measurement structure "
@@ -40,13 +43,13 @@ df = st.session_state["df"].copy()
 # NUMERIC QUESTIONNAIRE ITEMS
 # ============================================================
 
-numeric_columns = df.select_dtypes(
-    include=["number"]
-).columns.tolist()
+# Questionnaire items only (demographic columns are never offered).
+numeric_columns = questionnaire_items(st.session_state, df)
 
 if not numeric_columns:
     st.error(
-        "❌ No numeric questionnaire indicators were detected."
+        "❌ No questionnaire items were found. Complete the Study Variable "
+        "Setup on the Home page."
     )
     st.stop()
 
@@ -206,6 +209,25 @@ def structure_from_excel():
     return clean_structure_dataframe(
         structure_df
     )
+
+
+def structure_from_study_setup():
+    """Higher-order variables of the Study Variable Setup (Home page)."""
+
+    model = get_study_model(st.session_state, df)
+    if model["source"] != "setup":
+        return None, False
+    rows = []
+    for name, info in model["variables"].items():
+        for dim, items in info["dimensions"].items():
+            for item in items:
+                rows.append({
+                    "Higher_Order_Construct": name,
+                    "Dimension": dim,
+                    "Measurement_Type": info.get("dimension_types", {}).get(dim, "Reflective"),
+                    "Indicator": item,
+                })
+    return (pd.DataFrame(rows) if rows else None), True
 
 
 def structure_from_existing_constructs():
@@ -857,14 +879,14 @@ with col1:
 with col2:
 
     st.metric(
-        "Variables",
+        "Data columns",
         df.shape[1]
     )
 
 with col3:
 
     st.metric(
-        "Numeric Items",
+        "Questionnaire items",
         len(numeric_columns)
     )
 
@@ -879,24 +901,34 @@ st.subheader(
     "🔍 Model Structure Detection"
 )
 
-excel_structure = structure_from_excel()
-
-existing_construct_structure = (
-    structure_from_existing_constructs()
-)
+setup_structure, has_setup = structure_from_study_setup()
 
 detected_source = None
 detected_structure = None
 
-if excel_structure is not None:
+if has_setup:
 
-    detected_structure = excel_structure
-    detected_source = "Excel PLS-SEM Structure"
+    if setup_structure is None:
+        st.info(
+            "ℹ️ Your Study Variable Setup has no **higher-order variables** "
+            "(no variable has two or more dimensions), so this page and the other "
+            "Higher-Order pages are not needed. Use the Measurement Model, "
+            "Structural Model and PLS-SEM Results pages. To define dimensions, "
+            "edit Step 3 of the Study Variable Setup on the Home page."
+        )
+        st.stop()
 
-elif existing_construct_structure is not None:
+    detected_structure = setup_structure
+    detected_source = "Study Variable Setup (Home page)"
 
-    detected_structure = existing_construct_structure
-    detected_source = "Existing PLS-SEM Constructs"
+else:
+
+    excel_structure = structure_from_excel()
+
+    if excel_structure is not None:
+
+        detected_structure = excel_structure
+        detected_source = "Excel PLS-SEM Structure"
 
 
 # ============================================================
@@ -955,7 +987,7 @@ if detected_structure is not None:
             summary_rows
         )
 
-        st.dataframe(
+        show_table(
             summary_df,
             width="stretch",
             hide_index=True
@@ -1123,7 +1155,7 @@ if detected_structure is not None:
             detected_rows
         )
 
-        st.dataframe(
+        show_table(
             detected_table,
             width="stretch",
             hide_index=True
@@ -1644,7 +1676,7 @@ if isinstance(
             }
         )
 
-    st.dataframe(
+    show_table(
         pd.DataFrame(summary_rows),
         width="stretch",
         hide_index=True
@@ -1710,7 +1742,7 @@ if isinstance(
 
     if not model_table.empty:
 
-        st.dataframe(
+        show_table(
             model_table,
             width="stretch",
             hide_index=True
@@ -1845,7 +1877,7 @@ if isinstance(
 
     if indicator_rows:
 
-        st.dataframe(
+        show_table(
             pd.DataFrame(
                 indicator_rows
             ),

@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import show_table, glossary, stop_if_higher_order
 import pandas as pd
 
 from utils.pls_core import find_cycle
@@ -14,6 +15,8 @@ st.set_page_config(
 )
 
 st.title("🏗️ Structural Model")
+glossary()
+stop_if_higher_order("structural model")
 
 st.write(
     "Build and examine the structural model by defining "
@@ -72,13 +75,13 @@ with col1:
 
 with col2:
     st.metric(
-        "Variables",
+        "Data columns",
         df.shape[1]
     )
 
 with col3:
     st.metric(
-        "Constructs",
+        "Measurement blocks (variables + dimensions)",
         len(constructs)
     )
 
@@ -122,7 +125,7 @@ construct_info_df = pd.DataFrame(
     construct_info_rows
 )
 
-st.dataframe(
+show_table(
     construct_info_df,
     width="stretch",
     hide_index=True
@@ -514,7 +517,7 @@ else:
         paths
     )
 
-    st.dataframe(
+    show_table(
         paths_df,
         width="stretch",
         hide_index=True
@@ -650,7 +653,7 @@ if "pls_structural_paths" in st.session_state:
         ]
     )
 
-    st.dataframe(
+    show_table(
         saved_paths_df,
         width="stretch",
         hide_index=True

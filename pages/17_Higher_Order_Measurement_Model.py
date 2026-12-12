@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import show_table, glossary
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
@@ -17,6 +18,7 @@ st.set_page_config(
 )
 
 st.title("📐 Higher-Order Measurement Model")
+glossary()
 
 st.write(
     "Evaluate the measurement quality of a Higher-Order Construct "
@@ -203,7 +205,7 @@ with col1:
 
 with col2:
     st.metric(
-        "Variables",
+        "Data columns",
         df.shape[1]
     )
 
@@ -632,7 +634,7 @@ overview_df = pd.DataFrame(
     overview_rows
 )
 
-st.dataframe(
+show_table(
     overview_df,
     width="stretch",
     hide_index=True
@@ -682,7 +684,7 @@ if missing_items:
         ]
     )
 
-    st.dataframe(
+    show_table(
         missing_table,
         width="stretch",
         hide_index=True
@@ -762,7 +764,7 @@ indicator_stats = pd.DataFrame(
     indicator_rows
 )
 
-st.dataframe(
+show_table(
     indicator_stats,
     width="stretch",
     hide_index=True
@@ -971,7 +973,7 @@ measurement_df = pd.DataFrame(
     measurement_results
 )
 
-st.dataframe(
+show_table(
     measurement_df,
     width="stretch",
     hide_index=True
@@ -1028,7 +1030,7 @@ if loading_rows:
         loading_rows
     )
 
-    st.dataframe(
+    show_table(
         loading_df,
         width="stretch",
         hide_index=True
@@ -1106,7 +1108,7 @@ if formative_dimensions:
                 }
             )
 
-    st.dataframe(
+    show_table(
         pd.DataFrame(
             formative_vif_rows
         ),
@@ -1179,7 +1181,7 @@ if len(reflective_dimensions) >= 2:
                 }
             )
 
-        st.dataframe(
+        show_table(
             pd.DataFrame(
                 htmt_rows
             ),
@@ -1255,7 +1257,7 @@ if len(reflective_dimensions) >= 2:
                 ave
             )
 
-    st.dataframe(
+    show_table(
         fornell_larcker.round(3),
         width="stretch"
     )
@@ -1310,7 +1312,7 @@ if dimension_score_table.shape[1] >= 1 and not dimension_score_table.empty:
                 "Weight": stage2.weights[hoc_name].values,
             }
         )
-        st.dataframe(stage2_table.round(3), width="stretch", hide_index=True)
+        show_table(stage2_table.round(3), width="stretch", hide_index=True)
 
         if str(hoc_type).lower() != "formative":
             hoc_cr = composite_reliability(stage2.loadings[hoc_name])
@@ -1323,7 +1325,7 @@ if dimension_score_table.shape[1] >= 1 and not dimension_score_table.empty:
         else:
             hoc_vif = calculate_vif(dimension_score_table)
             st.write("**Collinearity of the dimensions (VIF)**")
-            st.dataframe(
+            show_table(
                 pd.DataFrame({"Dimension": hoc_vif.index, "VIF": np.round(hoc_vif.values, 3)}),
                 width="stretch",
                 hide_index=True,

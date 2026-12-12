@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import show_table, glossary
 import pandas as pd
 import numpy as np
 from io import BytesIO
@@ -17,6 +18,7 @@ st.set_page_config(
 )
 
 st.title("🔄 Mediation Analysis")
+glossary()
 
 st.write(
     "Assess whether mediators explain the relationship between an "
@@ -38,7 +40,7 @@ col1, col2 = st.columns(2)
 with col1:
     st.metric("Respondents", len(df))
 with col2:
-    st.metric("Variables", len(df.columns))
+    st.metric("Data columns", len(df.columns))
 
 # ==========================================
 # AVAILABLE CONSTRUCTS AND MODELS
@@ -219,7 +221,7 @@ total_lookup = {
 
 st.subheader("2️⃣ Path Coefficients")
 st.caption(f"N = {stored['n']}, {stored['n_bootstrap']:,} bootstrap samples, {stored['confidence_level_percent']}% percentile CI.")
-st.dataframe(round_frame(boot["paths"]), width="stretch", hide_index=True)
+show_table(round_frame(boot["paths"]), width="stretch", hide_index=True)
 
 st.subheader("3️⃣ Specific Indirect Effects and Mediation Decision")
 
@@ -260,7 +262,7 @@ for _, row in indirect.iterrows():
     )
 
 decision_df = pd.DataFrame(decision_rows)
-st.dataframe(round_frame(decision_df), width="stretch", hide_index=True)
+show_table(round_frame(decision_df), width="stretch", hide_index=True)
 
 st.caption(
     "Decision rule (Zhao et al., 2010; Hair et al., 2022): mediation requires "
@@ -271,7 +273,7 @@ st.caption(
 )
 
 with st.expander("Total effects"):
-    st.dataframe(round_frame(boot["total"]), width="stretch", hide_index=True)
+    show_table(round_frame(boot["total"]), width="stretch", hide_index=True)
 
 # ==========================================
 # EXPORT

@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import show_table, glossary
 import pandas as pd
 
 from utils.pls_core import find_cycle
@@ -16,6 +17,7 @@ st.set_page_config(
 )
 
 st.title("🏗️ Higher-Order Structural Model")
+glossary()
 
 st.write(
     "Define the structural relationships between Higher-Order "
@@ -751,7 +753,7 @@ if paths:
         paths
     )
 
-    st.dataframe(
+    show_table(
         path_table,
         width="stretch",
         hide_index=True
@@ -1232,7 +1234,7 @@ if isinstance(
             saved_paths
         )
 
-        st.dataframe(
+        show_table(
             saved_table,
             width="stretch",
             hide_index=True

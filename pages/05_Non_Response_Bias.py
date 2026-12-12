@@ -4,7 +4,7 @@ import numpy as np
 from io import BytesIO
 
 from utils.study import get_study_model, numeric, variable_scores
-from utils.diagnostics import compare_groups, chi_square_groups
+from utils.diagnostics import compare_groups
 from utils.ui_helpers import round_frame
 
 st.set_page_config(page_title="Non-Response Bias", page_icon="⏱️", layout="wide")
@@ -46,7 +46,10 @@ group_a = group_b = None
 label_a, label_b = "Early", "Late"
 
 if method.startswith("By response order"):
-    order_options = ["Row order in the dataset"] + [c for c in df.columns if c not in sum((v["items"] for v in variables.values()), [])]
+    study_items = {i for v in variables.values() for i in v["items"]}
+    order_options = ["Row order in the dataset"] + [
+        c for c in df.columns if c not in study_items and c not in model["demographics"]
+    ]
     order_by = st.selectbox(
         "Order of response",
         order_options,
@@ -65,9 +68,11 @@ if method.startswith("By response order"):
     group_a = pd.Series(order < n_group, index=df.index)
     group_b = pd.Series(order >= len(df) - n_group, index=df.index)
 else:
-    candidates = [c for c in df.columns if 2 <= df[c].nunique(dropna=True) <= 10]
+    study_items = {i for v in variables.values() for i in v["items"]}
+    candidates = [c for c in df.columns if c not in study_items and c not in model["demographics"]
+                  and 2 <= df[c].nunique(dropna=True) <= 10]
     if not candidates:
-        st.error("❌ No column with 2–10 categories was found.")
+        st.error("❌ No wave / group column was found (study items and demographic columns are excluded).")
         st.stop()
     column = st.selectbox("Group column", candidates)
     categories = list(df[column].dropna().unique())
@@ -98,6 +103,7 @@ data = variable_scores(df, variables) if level == "Variables" else numeric(
     df, [i for info in variables.values() for i in info["items"]]
 )
 results = compare_groups(data, group_a, group_b, label_a, label_b)
+results = results.rename(columns={"Name": "Variable" if level == "Variables" else "Item"})
 if "t-test p" in results:
     results["Decision"] = results["t-test p"].apply(
         lambda p: "" if pd.isna(p) else ("No significant difference" if p >= alpha else "⚠️ Significant difference")
@@ -110,59 +116,37 @@ st.caption(
 )
 
 # ============================================================
-# DEMOGRAPHICS
-# ============================================================
-
-st.subheader("3️⃣ Demographic characteristics")
-demographics = [c for c in model["demographics"] if c in df.columns]
-demo_rows = []
-for column in demographics:
-    values = df[column]
-    numeric_values = pd.to_numeric(values, errors="coerce")
-    if numeric_values.notna().mean() > 0.8 and numeric_values.nunique() > 10:
-        comparison = compare_groups(pd.DataFrame({column: numeric_values}), group_a, group_b)
-        row = comparison.iloc[0]
-        demo_rows.append({"Characteristic": column, "Test": "Welch t-test",
-                          "Statistic": row.get("Welch t", np.nan), "df": np.nan, "p": row.get("t-test p", np.nan)})
-    else:
-        test = chi_square_groups(values, group_a, group_b)
-        demo_rows.append({"Characteristic": column, "Test": test["Test"],
-                          "Statistic": test["χ²"], "df": test["df"], "p": test["p"]})
-demo_results = pd.DataFrame(demo_rows)
-if demo_results.empty:
-    st.info("No demographic variables selected in the Study Variable Setup.")
-else:
-    demo_results["Decision"] = demo_results["p"].apply(
-        lambda p: "" if pd.isna(p) else ("No significant difference" if p >= alpha else "⚠️ Significant difference")
-    )
-    st.dataframe(round_frame(demo_results, 3), width="stretch", hide_index=True)
-
-# ============================================================
 # CONCLUSION
 # ============================================================
 
-st.subheader("4️⃣ Conclusion")
+st.subheader("3️⃣ Conclusion")
 significant = int((results.get("t-test p", pd.Series(dtype=float)) < alpha).sum())
-demo_significant = int((demo_results["p"] < alpha).sum()) if not demo_results.empty else 0
-tested = len(results) + len(demo_results)
-if significant + demo_significant == 0:
+tested = len(results)
+if significant == 0:
     st.success(
-        f"✅ None of the {tested} comparisons differ significantly between early and "
+        f"✅ None of the {tested} study {level.lower()} differ significantly between early and "
         "late respondents (p ≥ .05). Non-response bias is unlikely to be a concern."
+    )
+    st.markdown(
+        "*Suggested report text: “Non-response bias was assessed by comparing early and late "
+        "respondents on all study variables (Armstrong & Overton, 1977). No significant "
+        "differences were found, indicating that non-response bias is not a concern.”*"
     )
 else:
     st.warning(
-        f"⚠️ {significant + demo_significant} of {tested} comparisons differ significantly "
+        f"⚠️ {significant} of {tested} study {level.lower()} differ significantly "
         "(p < .05). With many comparisons a few significant results can occur by chance "
         f"(about {tested * alpha:.1f} expected); inspect the effect sizes (Cohen's d) and "
         "discuss possible non-response bias."
     )
+st.info(
+    "ℹ️ Demographic characteristics are not part of this test. They are described "
+    "separately on the **Demographic Profile** page."
+)
 
 output = BytesIO()
 with pd.ExcelWriter(output, engine="openpyxl") as writer:
     results.to_excel(writer, sheet_name=f"{level}", index=False)
-    if not demo_results.empty:
-        demo_results.to_excel(writer, sheet_name="Demographics", index=False)
 st.download_button(
     "📥 Download non-response bias results (Excel)",
     data=output.getvalue(),

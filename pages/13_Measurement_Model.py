@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import show_table, glossary, dimension_parents
 import pandas as pd
 import numpy as np
 
@@ -15,10 +16,12 @@ st.set_page_config(
 )
 
 st.title("📐 Measurement Model Assessment")
+glossary()
 
 st.write(
-    "Assess the measurement quality of reflective and formative "
-    "constructs using the indicators defined in the PLS-SEM model."
+    "Assesses every **single variable** and every **dimension** of a "
+    "higher-order variable with its items (stage 1 of a higher-order model), "
+    "as defined in the Study Variable Setup."
 )
 
 # ============================================================
@@ -66,11 +69,11 @@ with col1:
     st.metric("Respondents", df.shape[0])
 
 with col2:
-    st.metric("Variables", df.shape[1])
+    st.metric("Data columns", df.shape[1])
 
 with col3:
     st.metric(
-        "Constructs",
+        "Measurement blocks (variables + dimensions)",
         len(constructs)
     )
 
@@ -655,8 +658,8 @@ if measurement_result is not None:
     else:
         st.caption(
             "No structural model saved yet: outer loadings are estimated "
-            "for each construct separately. Save the structural model to "
-            "obtain the final, model-based loadings."
+            "for each variable / dimension separately. Save the structural "
+            "model to obtain the final, model-based loadings."
         )
     for note in measurement_result.warnings:
         st.caption(f"ℹ️ {note}")
@@ -696,6 +699,8 @@ st.info(
 # PROCESS CONSTRUCTS
 # ============================================================
 
+_parents = dimension_parents()
+
 for construct_name, information in constructs.items():
 
     items = information["items"]
@@ -704,12 +709,14 @@ for construct_name, information in constructs.items():
 
     st.divider()
 
+    _parent = _parents.get(construct_name)
     st.markdown(
         f"## {construct_name}"
     )
 
     st.caption(
-        f"Measurement Type: {measurement_type}"
+        (f"Dimension of the higher-order variable **{_parent}** · " if _parent else "Variable · ")
+        + f"Measurement type: {measurement_type}"
     )
 
     # --------------------------------------------------------
@@ -850,7 +857,7 @@ for construct_name, information in constructs.items():
             loading_rows
         )
 
-        st.dataframe(
+        show_table(
             loading_df,
             width="stretch",
             hide_index=True
@@ -1063,7 +1070,7 @@ for construct_name, information in constructs.items():
                 "VIF"
             ].round(3)
 
-            st.dataframe(
+            show_table(
                 vif_display,
                 width="stretch",
                 hide_index=True
@@ -1124,7 +1131,7 @@ if all_construct_results:
             .round(3)
         )
 
-    st.dataframe(
+    show_table(
         summary_df,
         width="stretch",
         hide_index=True
@@ -1152,7 +1159,7 @@ if formative_vif_results:
         "VIF"
     ].round(3)
 
-    st.dataframe(
+    show_table(
         formative_summary,
         width="stretch",
         hide_index=True
@@ -1226,7 +1233,7 @@ if all_loading_results:
             "Outer Loading"
         ].round(3)
 
-        st.dataframe(
+        show_table(
             weak_display,
             width="stretch",
             hide_index=True
@@ -1259,7 +1266,7 @@ if all_loading_results:
             "Outer Loading"
         ].round(3)
 
-        st.dataframe(
+        show_table(
             review_display,
             width="stretch",
             hide_index=True
@@ -1377,7 +1384,7 @@ if len(reflective_construct_scores) >= 2:
             htmt_rows
         )
 
-        st.dataframe(
+        show_table(
             htmt_df,
             width="stretch",
             hide_index=True
@@ -1425,7 +1432,7 @@ if len(reflective_construct_scores) >= 2:
         fornell_larcker.round(3)
     )
 
-    st.dataframe(
+    show_table(
         fornell_larcker,
         width="stretch"
     )
@@ -1580,7 +1587,7 @@ if "measurement_model_decisions" in st.session_state:
             "Outer Loading"
         ].round(3)
 
-    st.dataframe(
+    show_table(
         decisions_df,
         width="stretch",
         hide_index=True

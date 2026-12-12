@@ -1,4 +1,5 @@
 import streamlit as st
+from utils.terms import show_table, glossary
 import pandas as pd
 import numpy as np
 import io
@@ -33,6 +34,7 @@ st.set_page_config(
 )
 
 st.title("📊 Higher-Order PLS-SEM Results")
+glossary()
 
 st.write(
     "Estimate the Higher-Order PLS-SEM model with the disjoint "
@@ -132,7 +134,7 @@ with info_col2:
 with info_col3:
     st.metric("Structural Paths", len(paths))
 with info_col4:
-    st.metric("Constructs in Model", len(set(c for pair in pairs for c in pair)))
+    st.metric("Variables in model", len(set(c for pair in pairs for c in pair)))
 
 if st.session_state.get("reverse_coded_items"):
     st.info(
@@ -160,7 +162,7 @@ for name, model in all_hoc_models.items():
         }
     )
 
-st.dataframe(pd.DataFrame(hoc_overview_rows), width="stretch", hide_index=True)
+show_table(pd.DataFrame(hoc_overview_rows), width="stretch", hide_index=True)
 
 # ============================================================
 # ESTIMATION
@@ -233,7 +235,7 @@ for hoc in hoc_in_model:
         )
 
 if hoc_rows:
-    st.dataframe(round_frame(pd.DataFrame(hoc_rows), 3), width="stretch", hide_index=True)
+    show_table(round_frame(pd.DataFrame(hoc_rows), 3), width="stretch", hide_index=True)
     summary = []
     for hoc in hoc_in_model:
         if result.modes[hoc] == "A":
@@ -245,12 +247,12 @@ if hoc_rows:
                 }
             )
     if summary:
-        st.dataframe(round_frame(pd.DataFrame(summary), 3), width="stretch", hide_index=True)
+        show_table(round_frame(pd.DataFrame(summary), 3), width="stretch", hide_index=True)
         st.caption("Reflective HOC: dimension loadings ≥ 0.708, ρc ≥ 0.70 and AVE ≥ 0.50 are desirable.")
 
 with st.expander("Stage 1 — lower-order outer loadings"):
     stage1_table = stage1.loading_table()
-    st.dataframe(round_frame(stage1_table, 3), width="stretch", hide_index=True)
+    show_table(round_frame(stage1_table, 3), width="stretch", hide_index=True)
     negative = stage1_table[(stage1_table["Mode"] == "A") & (stage1_table["Outer Loading"] < 0)]
     if not negative.empty:
         st.error(
@@ -275,7 +277,7 @@ path_results_df["Strength"] = path_results_df["Path Coefficient (β)"].apply(
     else "Small/Moderate" if abs(b) >= 0.10 else "Weak"
 )
 path_results_df["N"] = result.n
-st.dataframe(round_frame(path_results_df), width="stretch", hide_index=True)
+show_table(round_frame(path_results_df), width="stretch", hide_index=True)
 st.caption("Standardised path coefficients. Significance is assessed with bootstrapping below.")
 
 # ============================================================
@@ -290,7 +292,7 @@ r2_df = pd.DataFrame(
     [{"Endogenous Construct": k, "R²": v, "R² Adjusted": result.r2_adjusted[k], "Interpretation": r2_label(v)}
      for k, v in r_squared_results.items()]
 )
-st.dataframe(round_frame(r2_df), width="stretch", hide_index=True)
+show_table(round_frame(r2_df), width="stretch", hide_index=True)
 
 # ============================================================
 # F-SQUARED
@@ -314,7 +316,7 @@ for outcome in result.r2:
             }
         )
 f2_df = pd.DataFrame(f2_rows)
-st.dataframe(round_frame(f2_df), width="stretch", hide_index=True)
+show_table(round_frame(f2_df), width="stretch", hide_index=True)
 
 # ============================================================
 # BOOTSTRAPPING
@@ -371,18 +373,18 @@ if stored is not None:
     }
     st.subheader("📊 Bootstrap Results")
     st.caption(f"{stored['n_boot']:,} samples, {stored['confidence_level']} percentile CI, two-tailed.")
-    st.dataframe(round_frame(bootstrap_df), width="stretch", hide_index=True)
+    show_table(round_frame(bootstrap_df), width="stretch", hide_index=True)
 
     if not stored["indirect"].empty:
         st.subheader("🔀 Specific Indirect Effects")
-        st.dataframe(round_frame(stored["indirect"]), width="stretch", hide_index=True)
+        show_table(round_frame(stored["indirect"]), width="stretch", hide_index=True)
     with st.expander("Total effects and HOC weights/loadings significance"):
-        st.dataframe(round_frame(stored["total"]), width="stretch", hide_index=True)
+        show_table(round_frame(stored["total"]), width="stretch", hide_index=True)
         hoc_boot = stored["loadings"][stored["loadings"]["Construct"].isin(hoc_in_model)]
         st.markdown("**HOC loadings**")
-        st.dataframe(round_frame(hoc_boot), width="stretch", hide_index=True)
+        show_table(round_frame(hoc_boot), width="stretch", hide_index=True)
         st.markdown("**HOC weights**")
-        st.dataframe(
+        show_table(
             round_frame(stored["weights"][stored["weights"]["Construct"].isin(hoc_in_model)]),
             width="stretch", hide_index=True,
         )
@@ -400,7 +402,7 @@ for outcome in result.r2:
     value = q2_cross_validated(construct_scores, outcome, predictors)
     q2_rows.append({"Endogenous Construct": outcome, "Q²": value, "Interpretation": q2_label(value)})
 q2_df = pd.DataFrame(q2_rows)
-st.dataframe(round_frame(q2_df), width="stretch", hide_index=True)
+show_table(round_frame(q2_df), width="stretch", hide_index=True)
 st.caption(
     "Q² is a 10-fold cross-validated predictive-relevance measure on the construct "
     "scores; it is not numerically identical with SmartPLS blindfolding."
@@ -427,7 +429,7 @@ for _, row in path_results_df.iterrows():
         }
     )
 hypothesis_df = pd.DataFrame(hypothesis_rows)
-st.dataframe(round_frame(hypothesis_df), width="stretch", hide_index=True)
+show_table(round_frame(hypothesis_df), width="stretch", hide_index=True)
 if stored is None:
     st.info("ℹ️ Run bootstrapping above to obtain p-values and decisions.")
 
